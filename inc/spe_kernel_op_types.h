@@ -57,7 +57,14 @@ enum class spe_unary_op : int64_t {
     Cosh,
     Tanh,
     Floor,
-    Ceil
+    Ceil,
+    Expm1,
+    Log1p,
+    Round,
+    Sign,
+    Mish,
+    Shrink,
+    ThresholdedRelu
 };
 
 enum class spe_reduce_op : int64_t {
@@ -117,6 +124,15 @@ struct spe_unary_config {
             float gamma;
         } Selu;
 
+        struct {
+            float bias;
+            float lambd;
+        } Shrink;
+
+        struct {
+            float alpha;
+        } ThresholdedRelu;
+
         float values[2];
     } parameters;
 };
@@ -132,8 +148,12 @@ enum class spe_binary_op : int64_t {
     PReLU       = 7,
     GegluErf    = 8,
     GegluTanh   = 9,
-    Swiglu      = 10
+    Swiglu      = 10,
+    ModFloor    = 11,
+    ModTrunc    = 12
 };
+
+enum class spe_nary_op : int64_t { NARY_NONE = 0, Sum = 1, Mean = 2, Max = 3, Min = 4 };
 
 enum class spe_resize_op_coordinate_mode : int64_t {
     COORDINATE_MODE_ASYMMETRIC    = 0,
