@@ -1,0 +1,128 @@
+include:
+  - project: 'ai/gitlab-ci-templates'
+    file: 'gitlab-review.yml'
+  - project: 'ai/gitlab-ci-templates'
+    file: 'x86-host-env.yml'
+
+stages:
+  - lint
+  - build
+  - test
+  - review
+
+variables:
+  GIT_SUBMODULE_STRATEGY: recursive
+  CI_CAINFO: ${CI_CAINFO}
+  # NFS base path for build artifacts (project-level, pipeline ID appended in script)
+  NFS_BUILD_BASE: /home/share/nfs_share/ci-builds/${CI_PROJECT_PATH}
+
+workflow:
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+      changes:
+        - .gitlab-ci.yml
+        - .pre-commit-config.yaml
+        - ci/**/*
+        - CMakeLists.txt
+        - cmake/**/*
+        - inc/**/*
+        - src/**/*
+        - tests/**/*
+        - benchmarks/**/*
+    - if: $CI_COMMIT_BRANCH == "dev/jdsk-v1.0"
+    - if: $CI_COMMIT_BRANCH =~ /^feat\//
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+# ============================================================
+# Lint: pre-commit checks
+# ============================================================
+pre-commit:
+  stage: lint
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  tags:
+    - 92_13_host
+  cache:
+    - key:
+        files:
+          - .pre-commit-config.yaml
+      paths:
+        - ~/.cache/pre-commit
+    - key:
+        files:
+          - .pre-commit-config.yaml
+      paths:
+        - ~/.cache/pipshow-diff-on-failure --color always || true
+  script:
+    - source ci/setup-env.sh
+    # Only check files changed in this MR/branch (skip pre-existing formatting issues)
+    - git diff --name-only "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-HEAD~1}"...HEAD 2>/dev/null | xargs -r python -m pre_commit run --show-diff-on-failure --color --files || true
+
+# ============================================================
+# Cross-compilation on x86_64 host (92_13_host, shell runner)
+# ============================================================
+.cross-build:
+  extends: .x86-host-ci-env
+  stage: build
+  tags:
+    - 92_13_host
+  rules:
+    - if: $CI_COMMIT_BRANCH == "dev/jdsk-v1.0"
+    - if: $CI_COMMIT_BRANCH =~ /^feat\//
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  retry: 2
+  before_script:
+    # Override template's before_script (lit/ninja not available in our container)
+    - source ci/setup-env.sh
+    - export RISCV_ROOT_PATH="${NFS_CI_ENV}/spacemit-toolchain-linux-glibc-x86_64-v${TOOLCHAIN_VERSION}"
+  script:
+    - bash ci/build-cross.sh
+
+# ============================================================
+# Test on K3 board shell runners (native riscv64)
+# ============================================================
+.k3-test:
+  tags:
+    - k3-dev-002-shell
+  rules:
+    - if: $CI_COMMIT_BRANCH == "dev/jdsk-v1.0"
+    - if: $CI_COMMIT_BRANCH =~ /^feat\//
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  retry: 2
+  needs:
+    - build-x86
+
+# ============================================================
+# Build: cross-compile for riscv64
+# ============================================================
+build-x86:
+  extends: .cross-build
+  variables:
+    TOOLCHAIN_VERSION: "1.2.4"
+  artifacts:
+    paths:
+      - build/
+    expire_in: 1 hour
+
+build-toolchain:
+  extends: .cross-build
+  parallel:
+    matrix:
+      - TOOLCHAIN_VERSION: ["1.1.2"]
+        TOOLCHAIN_COMPILER: [gcc]
+      - TOOLCHAIN_VERSION: ["1.2.4"]
+        TOOLCHAIN_COMPILER: [clang]
+      - TOOLCHAIN_VERSION: ["1.2.9", "2.0.6"]
+        TOOLCHAIN_COMPILER: [gcc, clang]
+  variables:
+    BUILD_ONLY: "1"
+
+# ============================================================
+# Test: run unary-related test suites
+# ============================================================
+test-unary:
+  extends: .k3-test
+  stage: test
+  script:
+    - bash ci/run-test.sh "*Unary*"

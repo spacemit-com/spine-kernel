@@ -1,0 +1,22 @@
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)  #  i386 32bit
+
+set(CMAKE_C_COMPILER gcc)
+set(CMAKE_CXX_COMPILER g++)
+
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
+    set(ARCH_FLAGS "-m64 -msse4.2 -mavx2")
+else()
+    set(ARCH_FLAGS "-m32 -msse3")
+endif()
+
+set(CMAKE_C_FLAGS "${ARCH_FLAGS} -O3 -pipe" CACHE STRING "C Compiler Options")
+set(CMAKE_CXX_FLAGS "${ARCH_FLAGS} -O3 -std=c++17 -pipe" CACHE STRING "C++ Compiler Options")
+
+set(CMAKE_SHARED_LINKER_FLAGS "-Wl,--as-needed")
+set(CMAKE_EXE_LINKER_FLAGS "-Wl,--hash-style=gnu")
+
+set(CMAKE_FIND_ROOT_PATH /opt/x86_libs)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

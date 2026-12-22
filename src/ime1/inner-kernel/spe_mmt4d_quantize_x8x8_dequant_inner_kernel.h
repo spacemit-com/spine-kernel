@@ -1,0 +1,105 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+#include "spe_kernel_helper.h"
+#include "spe_mmt4d_quantize_x8x8_asm.h"
+
+namespace mlir::speir::spekernel::ime1 {
+
+static inline void _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip(void *  lhs,
+                                                                                 void *  rhs,
+                                                                                 void *  out,
+                                                                                 void *  cols_sum,
+                                                                                 void *  rows_sum,
+                                                                                 void *  scale,
+                                                                                 void *  bias,
+                                                                                 int64_t kc,
+                                                                                 int64_t k,
+                                                                                 int64_t valid_m,
+                                                                                 int64_t valid_n,
+                                                                                 int64_t acc_stride,
+                                                                                 int64_t out_stride,
+                                                                                 float   zp_f32,
+                                                                                 float   max_f,
+                                                                                 float   min_f) {
+    __asm__ volatile(
+        MMT4D_QUANTIZE_M8N16K8_PREPROCESS
+
+            MMT4D_QUANTIZE_M8N16K8_COMPUTE_S8
+
+                MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32
+
+                    MMT4D_QUANTIZE_M8N16K8_STORE_F32
+        :
+        : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [ldc] "r"(k), [nb] "r"(valid_n), [mr] "r"(valid_m),
+          [ld_acc] "r"(acc_stride), [colsum] "r"(cols_sum), [scale] "r"(scale), [bias] "r"(bias), [out_zp] "f"(zp_f32),
+          [fmax] "f"(max_f), [fmin] "f"(min_f), [out_stride1] "r"(out_stride), [out] "r"(out), [row_sum] "r"(rows_sum)
+        : "cc", "memory", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8");
+}
+
+static inline void _spe_mmt4d_quantize_s8s8f16_m8n16k8_exact_dq_colrow_bias_clip(void *  lhs,
+                                                                                 void *  rhs,
+                                                                                 void *  out,
+                                                                                 void *  cols_sum,
+                                                                                 void *  rows_sum,
+                                                                                 void *  scale,
+                                                                                 void *  bias,
+                                                                                 int64_t kc,
+                                                                                 int64_t k,
+                                                                                 int64_t valid_m,
+                                                                                 int64_t valid_n,
+                                                                                 int64_t acc_stride,
+                                                                                 int64_t out_stride,
+                                                                                 float   zp_f32,
+                                                                                 float   max_f,
+                                                                                 float   min_f) {
+    __asm__ volatile(
+        MMT4D_QUANTIZE_M8N16K8_PREPROCESS
+
+            MMT4D_QUANTIZE_M8N16K8_COMPUTE_S8
+
+                MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32
+
+                    MMT4D_QUANTIZE_M8N16K8_NARROW_F16 MMT4D_QUANTIZE_M8N16K8_STORE_F16
+        :
+        : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [ldc] "r"(k), [nb] "r"(valid_n), [mr] "r"(valid_m),
+          [ld_acc] "r"(acc_stride), [colsum] "r"(cols_sum), [scale] "r"(scale), [bias] "r"(bias), [out_zp] "f"(zp_f32),
+          [fmax] "f"(max_f), [fmin] "f"(min_f), [out_stride1] "r"(out_stride), [out] "r"(out), [row_sum] "r"(rows_sum)
+        : "cc", "memory", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "v0", "v1",
+          "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18",
+          "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
+}
+
+static inline void _spe_mmt4d_quantize_u8u8f32_m8n16k8_exact_dq_colrow_bias_clip(void *  lhs,
+                                                                                 void *  rhs,
+                                                                                 void *  out,
+                                                                                 void *  cols_sum,
+                                                                                 void *  rows_sum,
+                                                                                 void *  scale,
+                                                                                 void *  bias,
+                                                                                 int64_t kc,
+                                                                                 int64_t k,
+                                                                                 int64_t valid_m,
+                                                                                 int64_t valid_n,
+                                                                                 int64_t acc_stride,
+                                                                                 int64_t out_stride,
+                                                                                 float   zp_f32,
+                                                                                 float   max_f,
+                                                                                 float   min_f) {
+    __asm__ volatile(
+
+        MMT4D_QUANTIZE_M8N16K8_PREPROCESS
+
+            MMT4D_QUANTIZE_M8N16K8_COMPUTE_U8
+
+                MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32
+
+                    MMT4D_QUANTIZE_M8N16K8_STORE_F32
+        :
+        : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [ldc] "r"(k), [nb] "r"(valid_n), [mr] "r"(valid_m),
+          [ld_acc] "r"(acc_stride), [colsum] "r"(cols_sum), [scale] "r"(scale), [bias] "r"(bias), [out_zp] "f"(zp_f32),
+          [fmax] "f"(max_f), [fmin] "f"(min_f), [out_stride1] "r"(out_stride), [out] "r"(out), [row_sum] "r"(rows_sum)
+        : "cc", "memory", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8");
+}
+
+}  // namespace mlir::speir::spekernel::ime1

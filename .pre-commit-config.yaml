@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
+# SPDX-License-Identifier: MIT
+#
+# Pre-commit configuration for spine-kernel.
+# See https://pre-commit.com for more information.
+# Install: pip install pre-commit && pre-commit install
+
+default_stages: [pre-commit, pre-push, manual]
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v19.1.6
+    hooks:
+      - id: clang-format
+        files: '^(inc|src|tests|benchmarks)/.*\.(c|cc|cpp|h|hpp)$'
+
+  - repo: https://github.com/cheshirekow/cmake-format-precommit
+    rev: v0.6.13
+    hooks:
+      - id: cmake-format
+        files: '(^|/)(CMakeLists\.txt|.*\.cmake)$'
+      - id: cmake-lint
+        files: '(^|/)(CMakeLists\.txt|.*\.cmake)$'
+
+exclude: |
+  (?x)(
+    ^build/|
+    ^_deps/
+  )
