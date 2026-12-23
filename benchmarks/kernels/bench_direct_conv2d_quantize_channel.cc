@@ -53,10 +53,6 @@ void ime1_bench_direct_conv2d_quantize_channel(benchmark::State & state) {
     int64_t oc_stride            = kc * kb * kh * kw;
     int64_t output_batch_stride  = h * m * n;
 
-    int64_t lhs_size = b * feature_batch_stride;
-    int64_t rhs_size = n * oc_stride;
-    int64_t out_size = b * output_batch_stride;
-
     std::array<int64_t, 4> feature_stride = {
         static_cast<int64_t>((h * stride + kh - 1) * mb * (mc + 1) * stride * kb * kc * lhs_datawidth),
         static_cast<int64_t>(mb * (mc + 1) * stride * kb * kc * lhs_datawidth),
@@ -90,42 +86,26 @@ void ime1_bench_direct_conv2d_quantize_channel(benchmark::State & state) {
     epilogue.parameters.MinMaxClip.min_value             = 0;
     epilogue.parameters.MinMaxClip.max_value             = 0;
 
-    uint8_t *       tcm_buffer = nullptr;
-    BenchTcmManager BenchTCM;
-    if (BenchTCM.enable() && (AInTCM || BInTCM)) {
-        tcm_buffer = (uint8_t *) BenchTCM.tcm_alloc(TCM_SIZE_IME1);
-    }
-
-    lhs_type * plhs = (lhs_type *) feature.data();
-    rhs_type * prhs = (rhs_type *) weight.data();
-
-    if (tcm_buffer != NULL) {
-        if (AInTCM && BInTCM && (lhs_size * lhs_datawidth + rhs_size * rhs_datawidth) <= TCM_SIZE_IME1) {
-            plhs = (lhs_type *) (tcm_buffer);
-            prhs = (rhs_type *) ((int8_t *) tcm_buffer + lhs_size * lhs_datawidth);
-        } else if (!AInTCM && BInTCM && rhs_size * rhs_datawidth <= TCM_SIZE_IME1) {
-            prhs = (rhs_type *) (tcm_buffer);
-        } else if (AInTCM && !BInTCM && lhs_size * lhs_datawidth <= TCM_SIZE_IME1) {
-            plhs = (lhs_type *) (tcm_buffer);
+    auto run = [&](void * plhs, void * prhs) {
+        auto core_info = Backend::GetCoreInfo();
+        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
+            core_info.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type),
+            { mlir::speir::spekernel::spe_kernel_block_m8n16k8::mb,
+              mlir::speir::spekernel::spe_kernel_block_m8n16k8::nb,
+              mlir::speir::spekernel::spe_kernel_block_m8n16k8::kb },
+            1, { 3, 3 }, { 1, 1 }, { 1, 1 }, epilogue_type);
+        if (!self_func) {
+            state.SkipWithError("direct_conv2d_quantize_channel function is not registered for this benchmark case");
+            return;
         }
-    }
-
-    auto core_info = Backend::GetCoreInfo();
-    auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-        core_info.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type),
-        { mlir::speir::spekernel::spe_kernel_block_m8n16k8::mb, mlir::speir::spekernel::spe_kernel_block_m8n16k8::nb,
-          mlir::speir::spekernel::spe_kernel_block_m8n16k8::kb },
-        1, { 3, 3 }, { 1, 1 }, { 1, 1 }, epilogue_type);
-    self_func(plhs, 0, feature_stride, prhs, 0, weight_stride, out.data(), 0, out_stride, b, h, m, n, k, 0, 0,
-              &epilogue);
-    for (auto _ : state) {
         self_func(plhs, 0, feature_stride, prhs, 0, weight_stride, out.data(), 0, out_stride, b, h, m, n, k, 0, 0,
                   &epilogue);
-    }
-    // free tcm
-    if (tcm_buffer != NULL) {
-        BenchTCM.tcm_free(tcm_buffer);
-    }
+        for (auto _ : state) {
+            self_func(plhs, 0, feature_stride, prhs, 0, weight_stride, out.data(), 0, out_stride, b, h, m, n, k, 0, 0,
+                      &epilogue);
+        }
+    };
+    run_with_bench_inputs(state, { feature, AInTCM }, { weight, BInTCM }, run);
     double gops = b * h * m * n * (k * kh * kw) * 2;
     state.counters["GOPS"] =
         benchmark::Counter(uint64_t(state.iterations()) * gops / 1e09, benchmark::Counter::kIsRate);
@@ -141,17 +121,32 @@ static void ime1_bench_direct_conv2d_quantize_channel_cases(benchmark::internal:
 }
 
 #if defined(BENCH_REGISTER_SCALAR)
-BENCHMARK_TEMPLATE(ime1_bench_direct_conv2d_quantize_channel, ScalarBackend, int8_t, int8_t, int8_t, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
+BENCHMARK_TEMPLATE(ime1_bench_direct_conv2d_quantize_channel,
+                   ScalarBackend,
+                   int8_t,
+                   int8_t,
+                   int8_t,
+                   EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
     ->Apply(ime1_bench_direct_conv2d_quantize_channel_cases)
     ->UseRealTime();
 #endif  // BENCH_REGISTER_SCALAR
 #if defined(BENCH_REGISTER_IME1)
-BENCHMARK_TEMPLATE(ime1_bench_direct_conv2d_quantize_channel, Ime1Backend, int8_t, int8_t, int8_t, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
+BENCHMARK_TEMPLATE(ime1_bench_direct_conv2d_quantize_channel,
+                   Ime1Backend,
+                   int8_t,
+                   int8_t,
+                   int8_t,
+                   EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
     ->Apply(ime1_bench_direct_conv2d_quantize_channel_cases)
     ->UseRealTime();
 #endif  // BENCH_REGISTER_IME1
 #if defined(BENCH_REGISTER_IME2)
-BENCHMARK_TEMPLATE(ime1_bench_direct_conv2d_quantize_channel, Ime2Backend, int8_t, int8_t, int8_t, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
+BENCHMARK_TEMPLATE(ime1_bench_direct_conv2d_quantize_channel,
+                   Ime2Backend,
+                   int8_t,
+                   int8_t,
+                   int8_t,
+                   EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
     ->Apply(ime1_bench_direct_conv2d_quantize_channel_cases)
     ->UseRealTime();
 #endif  // BENCH_REGISTER_IME2

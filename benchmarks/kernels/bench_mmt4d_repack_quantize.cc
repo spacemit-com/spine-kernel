@@ -69,47 +69,26 @@ void bench_mmt4d_repack_quantize_s8s8s8(benchmark::State & state) {
 
     std::array<int64_t, 2> lhs_stride = { kc * mb * kb * lhs_datawidth, mb * kb * lhs_datawidth };
     std::array<int64_t, 2> rhs_stride = { kc * nb * kb * rhs_datawidth, nb * kb * rhs_datawidth };
-    std::array<int64_t, 2> out_stride = { mb * nc * nb * out_datawidth, nc * nb * out_datawidth };
+    // Repack writes 8x8 output tiles, independently of the input block size.
+    std::array<int64_t, 2> out_stride = { 8 * N * out_datawidth, 8 * 8 * out_datawidth };
 
-    uint8_t *       tcm_buffer = nullptr;
-    BenchTcmManager BenchTCM;
-    if (BenchTCM.enable() && (AInTCM || BInTCM)) {
-        tcm_buffer = (uint8_t *) BenchTCM.tcm_alloc(TCM_SIZE_IME2);
-    }
-
-    lhs_type * plhs = (lhs_type *) lhs_tensor_values.data();
-    rhs_type * prhs = (rhs_type *) rhs_tensor_values.data();
-
-    if (tcm_buffer != NULL) {
-        if (AInTCM && BInTCM && (lhs_size * lhs_datawidth + rhs_size * rhs_datawidth) <= TCM_SIZE_IME2) {
-            plhs = (lhs_type *) (tcm_buffer);
-            prhs = (rhs_type *) ((int8_t *) tcm_buffer + lhs_size * lhs_datawidth);
-        } else if (!AInTCM && BInTCM && rhs_size * rhs_datawidth <= TCM_SIZE_IME2) {
-            prhs = (rhs_type *) (tcm_buffer);
-        } else if (AInTCM && !BInTCM && lhs_size * lhs_datawidth <= TCM_SIZE_IME2) {
-            plhs = (lhs_type *) (tcm_buffer);
-        }
-    }
-
-    auto core_info = Backend::GetCoreInfo();
-    if (mb == 32 && nb == 32 && kb == 16) {
+    auto run = [&](void * plhs, void * prhs) {
+        auto core_info = Backend::GetCoreInfo();
         auto self_func = mlir::speir::spekernel::get_spe_mmt4d_repack_quantize_function(
             core_info.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb },
             epilogue_type);
+        if (!self_func) {
+            state.SkipWithError("mmt4d_repack_quantize function is not registered for this benchmark case");
+            return;
+        }
         self_func(plhs, 0, lhs_stride, prhs, 0, rhs_stride, out_tensor_values.data(), 0, out_stride, M, N, K, 0, 0,
                   &epilogue);
         for (auto _ : state) {
             self_func(plhs, 0, lhs_stride, prhs, 0, rhs_stride, out_tensor_values.data(), 0, out_stride, M, N, K, 0, 0,
                       &epilogue);
         }
-    } else {
-        // TODO
-        return;
-    }
-    // free tcm
-    if (tcm_buffer != NULL) {
-        BenchTCM.tcm_free(tcm_buffer);
-    }
+    };
+    run_with_bench_inputs(state, { lhs_tensor_values, AInTCM }, { rhs_tensor_values, BInTCM }, run);
     double gops = M * N * K * 2;
     state.counters["GOPS"] =
         benchmark::Counter(uint64_t(state.iterations()) * gops / 1e09, benchmark::Counter::kIsRate);

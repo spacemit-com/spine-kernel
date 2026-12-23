@@ -49,10 +49,6 @@ void bench_direct_conv2d(benchmark::State & state) {
     int64_t oc_stride            = kc * kb * kh * kw;
     int64_t output_batch_stride  = h * m * n;
 
-    int64_t lhs_size = b * feature_batch_stride;
-    int64_t rhs_size = n * oc_stride;
-    int64_t out_size = b * output_batch_stride;
-
     std::array<int64_t, 4> feature_stride = {
         static_cast<int64_t>((h * stride + kh - 1) * mb * (mc + 1) * stride * kb * kc * lhs_datawidth),
         static_cast<int64_t>(mb * (mc + 1) * stride * kb * kc * lhs_datawidth),
@@ -71,55 +67,33 @@ void bench_direct_conv2d(benchmark::State & state) {
     std::vector<lhs_type> feature(b * feature_batch_stride);
     std::vector<rhs_type> weight(n * oc_stride);
     std::vector<out_type> out(b * output_batch_stride);
-    std::vector<int32_t>  cols_sum(nc * nb);
-    std::vector<float>    scale(nc * nb);
-    std::vector<float>    bias(nc * nb);
+    using Bias = mlir::speir::spekernel::EpilogueBiasType<epilogue_type>;
+    std::vector<Bias>                                    bias(nc * nb);
+    mlir::speir::spekernel::spe_epilogue_params_t<float> epilogue{};
+    epilogue.parameters.AddBias.bias           = reinterpret_cast<float *>(bias.data());
+    epilogue.parameters.AddBias.bias_stride_0  = nb * sizeof(Bias);
+    epilogue.parameters.AddBias.bias_stride_1  = sizeof(Bias);
+    epilogue.parameters.MinMaxClip.f_min_value = mlir::speir::numeric_limits_min<out_type>();
+    epilogue.parameters.MinMaxClip.f_max_value = mlir::speir::numeric_limits_max<out_type>();
 
-    mlir::speir::spekernel::spe_epilogue_params_t<float> epilogue;
-    epilogue.parameters.MMT4D.cols_sum                   = cols_sum.data();
-    epilogue.parameters.MMT4D.cols_sum_stride_0          = nb * sizeof(int32_t);
-    epilogue.parameters.ReQuantAndDeQuant.scale          = scale.data();
-    epilogue.parameters.ReQuantAndDeQuant.scale_stride_0 = nb * sizeof(float);
-    epilogue.parameters.ReQuantAndDeQuant.zero_point     = 0;
-    epilogue.parameters.AddBias.bias                     = bias.data();
-    epilogue.parameters.AddBias.bias_stride_0            = nb * sizeof(float);
-    epilogue.parameters.MinMaxClip.min_value             = 0;
-    epilogue.parameters.MinMaxClip.max_value             = 0;
+    auto run = [&](void * plhs, void * prhs) {
+        auto core_info = Backend::GetCoreInfo();
 
-    uint8_t *       tcm_buffer = nullptr;
-    BenchTcmManager BenchTCM;
-    if (BenchTCM.enable() && (AInTCM || BInTCM)) {
-        tcm_buffer = (uint8_t *) BenchTCM.tcm_alloc(TCM_SIZE_IME2);
-    }
-
-    lhs_type * plhs = (lhs_type *) feature.data();
-    rhs_type * prhs = (rhs_type *) weight.data();
-
-    if (tcm_buffer != NULL) {
-        if (AInTCM && BInTCM && (lhs_size * lhs_datawidth + rhs_size * rhs_datawidth) <= TCM_SIZE_IME2) {
-            plhs = (lhs_type *) (tcm_buffer);
-            prhs = (rhs_type *) ((int8_t *) tcm_buffer + lhs_size * lhs_datawidth);
-        } else if (!AInTCM && BInTCM && rhs_size * rhs_datawidth <= TCM_SIZE_IME2) {
-            prhs = (rhs_type *) (tcm_buffer);
-        } else if (AInTCM && !BInTCM && lhs_size * lhs_datawidth <= TCM_SIZE_IME2) {
-            plhs = (lhs_type *) (tcm_buffer);
+        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_function(
+            core_info.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type),
+            { (int) mb, (int) nb, (int) kb }, 1, { (int) kh, (int) kw }, { (int) stride, (int) stride }, { 1, 1 },
+            epilogue_type);
+        if (!self_func) {
+            state.SkipWithError("direct_conv2d function is not registered for this benchmark case");
+            return;
         }
-    }
-    auto core_info = Backend::GetCoreInfo();
 
-    auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_function(
-        core_info.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type),
-        { (int) mb, (int) nb, (int) kb }, 1, { (int) kh, (int) kw }, { (int) stride, (int) stride }, { 1, 1 },
-        epilogue_type);
-
-    for (auto _ : state) {
-        self_func(plhs, 0, feature_stride, prhs, 0, weight_stride, out.data(), 0, out_stride, b, h, m, n, k, 0, 0,
-                  &epilogue);
-    }
-    // free tcm
-    if (tcm_buffer != NULL) {
-        BenchTCM.tcm_free(tcm_buffer);
-    }
+        for (auto _ : state) {
+            self_func(plhs, 0, feature_stride, prhs, 0, weight_stride, out.data(), 0, out_stride, b, h, m, n, k, 0, 0,
+                      &epilogue);
+        }
+    };
+    run_with_bench_inputs(state, { feature, AInTCM }, { weight, BInTCM }, run);
     double gops = b * h * m * n * (k * kh * kw) * 2;
     state.counters["GOPS"] =
         benchmark::Counter(uint64_t(state.iterations()) * gops / 1e09, benchmark::Counter::kIsRate);
@@ -131,25 +105,45 @@ static const std::vector<std::string> ime1_bench_direct_conv_arg_names_tcm = { "
 
 static void ime2_direct_conv2d_cases(benchmark::internal::Benchmark * b) {
     b->ArgNames(ime1_bench_direct_conv_arg_names_tcm);  // BATCH, H, W, N, K, MB, NB, KB, KH, KW, STRIDE, AInTCM, BInTCM
-    b->Args({ 1, 1, 16, 32, 256, 16, 32, 16, 3, 3, 1, false, false });
-    b->Args({ 1, 1, 16, 32, 256, 16, 32, 16, 3, 3, 1, true, false });
-    b->Args({ 1, 1, 16, 32, 256, 16, 32, 16, 3, 3, 1, false, true });
-    b->Args({ 1, 1, 16, 32, 256, 16, 32, 16, 3, 3, 1, true, true });
+    b->Args({ 1, 1, 16, 32, 256, 16, 32, 8, 3, 3, 1, false, false });
+    b->Args({ 1, 1, 16, 32, 256, 16, 32, 8, 3, 3, 1, true, false });
+    b->Args({ 1, 1, 16, 32, 256, 16, 32, 8, 3, 3, 1, false, true });
+    b->Args({ 1, 1, 16, 32, 256, 16, 32, 8, 3, 3, 1, true, true });
 }
 
 #if defined(BENCH_REGISTER_SCALAR)
-BENCHMARK_TEMPLATE(bench_direct_conv2d, ScalarBackend, _spe_fp16_, _spe_fp16_, _spe_fp16_, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP)
+BENCHMARK_TEMPLATE(bench_direct_conv2d,
+                   ScalarBackend,
+                   _spe_fp16_,
+                   _spe_fp16_,
+                   _spe_fp16_,
+                   EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP)
     ->Apply(ime2_direct_conv2d_cases)
     ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_direct_conv2d, ScalarBackend, _spe_fp16_, _spe_fp16_, _spe_fp16_, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP)
+BENCHMARK_TEMPLATE(bench_direct_conv2d,
+                   ScalarBackend,
+                   _spe_fp16_,
+                   _spe_fp16_,
+                   _spe_fp16_,
+                   EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP)
     ->Apply(ime2_direct_conv2d_cases)
     ->UseRealTime();
 #endif  // BENCH_REGISTER_SCALAR
 #if defined(BENCH_REGISTER_IME2)
-BENCHMARK_TEMPLATE(bench_direct_conv2d, Ime2Backend, _spe_fp16_, _spe_fp16_, _spe_fp16_, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP)
+BENCHMARK_TEMPLATE(bench_direct_conv2d,
+                   Ime2Backend,
+                   _spe_fp16_,
+                   _spe_fp16_,
+                   _spe_fp16_,
+                   EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP)
     ->Apply(ime2_direct_conv2d_cases)
     ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_direct_conv2d, Ime2Backend, _spe_fp16_, _spe_fp16_, _spe_fp16_, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP)
+BENCHMARK_TEMPLATE(bench_direct_conv2d,
+                   Ime2Backend,
+                   _spe_fp16_,
+                   _spe_fp16_,
+                   _spe_fp16_,
+                   EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP)
     ->Apply(ime2_direct_conv2d_cases)
     ->UseRealTime();
 #endif  // BENCH_REGISTER_IME2

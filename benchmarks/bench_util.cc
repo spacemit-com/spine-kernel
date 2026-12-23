@@ -2,46 +2,48 @@
 // SPDX-License-Identifier: MIT
 
 #include "bench_util.h"
-#include <benchmark/benchmark.h>
-#include <iostream>
+#include <spert.hpp>
 
-#if defined(SPINE_USE_TCM_CACHE)
-// All benchmarks hold a single TCM buffer at a time, so a fixed block id is enough.
-static constexpr int kBenchTcmBlockId = 0;
+void run_with_bench_inputs(benchmark::State &                          state,
+                           BenchInput                                  lhs,
+                           BenchInput                                  rhs,
+                           const std::function<void(void *, void *)> & run) {
+    // Runtime shared memory may itself be backed by DRAM, e.g. on QEMU.
+    state.counters["shared_bytes"] = 0;
 
-BenchTcmManager::BenchTcmManager() {
-    // No-op in direct-link mode; binds libspine_tcm.so in header-only mode.
-    spine_tcm_open_handle(nullptr);
-    // Treat TCM as usable only when the REAL driver is present (board with
-    // /dev/tcm). On a host without it, is_available()==0 and benchmarks run
-    // from DRAM instead of a fake buffer, so the numbers stay honest.
-    tcm_init_ = (spine_tcm_is_available() != 0);
-}
+    // Run DRAM controls on the same class of core as the shared-memory cases.
+    spert::BackendHandle backend;
+    try {
+        backend = spert::default_backend();
+    } catch (const std::runtime_error & error) {
+        // Unsupported board topology or simulation target.
+        state.SetLabel(error.what());
+    }
+    spert::Stream stream(backend, 1);
+    if (!stream.valid()) {
+        run(lhs.data, rhs.data);
+        return;
+    }
 
-bool BenchTcmManager::enable(void) const {
-    return tcm_init_;
-}
+    // Dispatch once, outside the timed loop. A shared allocation belongs to the running tile.
+    auto future = stream.launch(spert::Grid{ 1 }, [&](spert::Context * ctx) {
+        const size_t bytes  = lhs.shared_bytes + rhs.shared_bytes;
+        auto         buffer = bytes ? ctx->alloc_shared(bytes) : spert::SharedBufferView{};
+        if (!buffer) {
+            run(lhs.data, rhs.data);
+            return;
+        }
 
-void BenchTcmManager::tcm_free(void * ptr) const {
-    if (ptr != nullptr) {
-        spine_tcm_mem_free(kBenchTcmBlockId);
+        auto * base = static_cast<uint8_t *>(buffer.data);
+        void * a    = lhs.shared_bytes ? std::memcpy(base, lhs.data, lhs.shared_bytes) : lhs.data;
+        void * b    = rhs.shared_bytes ? std::memcpy(base + lhs.shared_bytes, rhs.data, rhs.shared_bytes) : rhs.data;
+        state.counters["shared_bytes"] = bytes;
+        run(a, b);
+        ctx->free_shared(buffer);
+    });
+    if (!future.valid()) {
+        run(lhs.data, rhs.data);
+    } else if (future.sync() != spert::Status::Ok) {
+        state.SkipWithError("spine-runtime benchmark tile failed");
     }
 }
-
-void * BenchTcmManager::tcm_alloc(size_t size) const {
-    spine_tcm_mem_info_t info{};
-    if (spine_tcm_mem_info(&info) != 0) {
-        return nullptr;
-    }
-    // A TCM block is fixed-size; only hand it out when it can hold the request,
-    // otherwise return null so the caller falls back to DRAM (no OOB writes).
-    if (info.blk_size < size) {
-        return nullptr;
-    }
-    return spine_tcm_mem_get(kBenchTcmBlockId);
-}
-
-BenchTcmManager::~BenchTcmManager() {
-}
-
-#endif
