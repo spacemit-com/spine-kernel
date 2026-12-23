@@ -1,0 +1,99 @@
+name: Build spine-kernel
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build spine-kernel (${{ matrix.platform }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x86_64
+          - platform: riscv64-gcc
+            toolchain: cmake/linux_riscv64.toolchain.cmake
+          - platform: riscv64-clang
+            toolchain: cmake/linux_riscv64.clang.toolchain.cmake
+          - platform: riscv64-ohos
+            toolchain: build/ep/cmake/oh_riscv64.toolchain.cmake
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Reuse EP's archive cache, digest verification and OpenHarmony toolchain file.
+      - name: Fetch pinned cross-compilation helpers
+        if: matrix.platform != 'x86_64'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: spacemit-com/spacemit-ep
+          ref: 2213a7d62d1e8f97df24f638451fccefe314d379
+          path: build/ep
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/setup-spacemit-toolchain/
+            /cmake/oh_riscv64.toolchain.cmake
+          persist-credentials: false
+
+      - name: Set up RISC-V Linux
+        if: matrix.platform == 'riscv64-gcc' || matrix.platform == 'riscv64-clang'
+        uses: ./build/ep/.github/actions/setup-spacemit-toolchain
+        with:
+          libc: glibc
+          release: v1.2.4
+          sha256: f93b4a16de8c7cd6a147cddcfb490678e88df35570e178b3164138be28fa06b6
+
+      - name: Set up RISC-V OpenHarmony
+        if: matrix.platform == 'riscv64-ohos'
+        uses: ./build/ep/.github/actions/setup-spacemit-toolchain
+        with:
+          libc: musl
+          release: oh-20260630
+          sha256: 4c0c4e7d76669806405bd0da2cbdb995751b091651e41df985610909494a8402
+
+      - name: Configure Release library
+        shell: bash
+        env:
+          TOOLCHAIN: ${{ matrix.toolchain }}
+        run: |
+          args=()
+          if [[ -n "$TOOLCHAIN" ]]; then
+            args+=("-DCMAKE_TOOLCHAIN_FILE=$GITHUB_WORKSPACE/$TOOLCHAIN")
+          fi
+          cmake -S . -B build/kernel -G Ninja "${args[@]}" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdk" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DSPINE_KERNEL_DEPS_SOURCE=UPSTREAM \
+            -DSPINE_KERNEL_BUILD_TEST=OFF \
+            -DSPINE_KERNEL_BUILD_BENCHMARKS=OFF 2>&1 | tee build.log
+
+      - name: Build and install spekernel
+        shell: bash
+        run: |
+          cmake --build build/kernel --target spekernel --parallel 4 2>&1 | tee -a build.log
+          cmake --install build/kernel 2>&1 | tee -a build.log
+
+      - name: Upload failed build log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-log-${{ matrix.platform }}
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
