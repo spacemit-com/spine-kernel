@@ -10,6 +10,7 @@
 #include <functional>
 #include <random>
 #include <stdexcept>
+#include <vector>
 
 #define BENCH_INT64_MAX 4294967295
 #define BENCH_INT64_MIN -4294967295
@@ -26,26 +27,21 @@
 #define BENCH_FP32_MAX  256.0f
 #define BENCH_FP32_MIN  -256.0f
 
-// for TCM
-#if defined(SPINE_USE_TCM_CACHE)
-#    include <spine_tcm.h>
-#    define TCM_SIZE_IME1 (1024 * 128)
-#    define TCM_SIZE_IME2 (1024 * 384)
+struct BenchInput {
+    template <typename T>
+    BenchInput(std::vector<T> & values, bool in_tcm) :
+        data(values.data()),
+        shared_bytes(in_tcm ? values.size() * sizeof(T) : 0) {}
 
-class BenchTcmManager {
-  public:
-    explicit BenchTcmManager();
-    ~BenchTcmManager();
-
-    bool enable() const;
-    void tcm_free(void * ptr) const;
-
-    void * tcm_alloc(size_t size) const;
-
-  private:
-    bool tcm_init_{ false };
+    void * data;
+    size_t shared_bytes;
 };
-#endif
+
+// The callback owns the warmup and timed loop. Its input pointers are valid only during the call.
+void run_with_bench_inputs(benchmark::State &                          state,
+                           BenchInput                                  lhs,
+                           BenchInput                                  rhs,
+                           const std::function<void(void *, void *)> & run);
 
 template <typename T> std::vector<T> generateRandomNumbers(T min, T max, int64_t length) {
     static_assert(std::is_arithmetic<T>::value, "T must be an arithmetic type");

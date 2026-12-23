@@ -51,37 +51,32 @@ backend as a candidate. A kernel can appear in more than one row.
 
 **1. [Get dependencies](#get-the-dependencies)** → **2. [Build](#build-and-install)** → **3. [Run](#run-your-first-kernel)**
 
-On **x86-64 Linux**, use CMake 3.27+, Ninja, GCC with C++17 support, `curl`,
-`tar` and `sha256sum`. Run the commands from the repository root.
-The example needs no RISC-V hardware.
+On **x86-64 Linux**, use CMake 3.27+, Ninja and GCC with C++17 support.
+Run the commands from the repository root. The example needs no RISC-V hardware.
 
 ### Get the dependencies
 
-The default configuration fetches the runtime from a private server.
-These commands download public archives and verify them before extraction.
+CMake downloads the required archives during configuration and checks their
+SHA-256 digests. [cmake/deps.txt](cmake/deps.txt) lists each dependency as
+`name;nexus_url|upstream_url;sha256`. Choose a source with
+`-DSPINE_KERNEL_DEPS_SOURCE=<mode>`.
 
-> **Note · Runtime SDK**
->
-> The build only needs `include/spert_arch_info.h` from the
-> [Spine Runtime SDK](https://github.com/spacemit-com/spine-runtime/releases/tag/0.7.6).
-> Use the SDK release below. GitHub's source archive omits this header.
+| Mode | Download order |
+| :--- | :--- |
+| `AUTO` (default) | Try the internal Nexus mirror first, then GitHub if the download fails. |
+| `NEXUS` | Use only the internal mirror. GitLab cross-builds use this mode. |
+| `UPSTREAM` | Download directly from GitHub. Use this outside the company network. |
 
-```bash
-(
-  set -e
-  mkdir -p build/deps/types build/deps/runtime
-  cd build/deps
-  base=https://github.com/spacemit-com
-  rev=9984de2152bd3b69ebd297fa5ce853901e27ec58
-  curl -fsSL --retry 3 -o types.tar.gz \
-    "$base/spine-tensor-types/archive/$rev.tar.gz"
-  curl -fsSL --retry 3 -o runtime.tar.gz \
-    "$base/spine-runtime/releases/download/0.7.6/spine-runtime.x86_64.0.7.6.tar.gz"
-  echo 'a4dd48016ef62e2cdc0108194a9fb4d5e1a4d04c07df203e0cf2640309a5aea7  types.tar.gz' | sha256sum -c -
-  echo '7e1252af322088e34851391e6221f523468a6c417ea650148a769248ef8141ea  runtime.tar.gz' | sha256sum -c -
-  tar -xzf types.tar.gz -C types --strip-components=1
-  tar -xzf runtime.tar.gz -C runtime --strip-components=1
-)
+The kernel library and unit tests use only `include/spert_arch_info.h` from
+the [Spine Runtime SDK](https://github.com/spacemit-com/spine-runtime/releases/tag/0.7.6).
+Benchmarks also link the target runtime library.
+
+For offline builds, supply absolute paths to the extracted tensor types and
+runtime SDK in the build command. Use the RV64 SDK for RV64 benchmarks.
+
+```text
+-DFETCHCONTENT_SOURCE_DIR_SPINE-TENSOR-TYPES="/path/to/spine-tensor-types" \
+-DFETCHCONTENT_SOURCE_DIR_SPINE-RUNTIME="/path/to/runtime-sdk" \
 ```
 
 ### Build and install
@@ -98,8 +93,6 @@ Choose a Linux target. Each build installs into its own directory.
 
 ```bash
 cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DFETCHCONTENT_SOURCE_DIR_SPINE-TENSOR-TYPES="$PWD/build/deps/types" \
-  -DFETCHCONTENT_SOURCE_DIR_SPINE-RUNTIME="$PWD/build/deps/runtime" \
   -DCMAKE_INSTALL_PREFIX="$PWD/build/host/install" -DCMAKE_INSTALL_LIBDIR=lib
 cmake --build build/host --parallel 4
 cmake --install build/host
@@ -167,16 +160,15 @@ add_subdirectory(third_party/spine-kernel)
 target_link_libraries(app PRIVATE spekernel)
 ```
 
-When configuring the parent project, pass the two `-DFETCHCONTENT_SOURCE_DIR_`
-options from the [host build](#x86-64-linux). Use absolute paths to the extracted trees.
+CMake reuses the parent project's `spine::tensor_types` and
+`spine-runtime::spert` or `spert` targets when available.
 The `spekernel` target supplies the public headers and tensor types. Include
 [`<spe_kernel_cxx_helper.h>`](inc/spe_kernel_cxx_helper.h) to use the factories.
 
 ### Cross-compile and test on RISC-V
 
-On x86-64 Linux, [get the dependencies](#get-the-dependencies). You can skip
-the host build. The x86-64 and RISC-V 0.7.6 SDKs supply the same architecture
-header. The library does not link the SDK binaries.
+You can cross-compile directly from x86-64 Linux. CMake selects the RV64
+SDK and uses the [same download settings](#get-the-dependencies) as the host build.
 
 #### Choose a toolchain
 
@@ -251,28 +243,17 @@ mirror if needed.
 CMake looks for Google Benchmark and downloads version 1.8.5 from the configured
 mirror if needed.
 
-The `spine-tcm` repository requires authentication. This example uses a local
-checkout of `spine-tcm` 3.0.2. Replace `/path/to/spine-tcm` with the absolute
-path to the directory containing `include/spine_tcm.h`, `src/` and `vendor/`.
+The RV64 SDK provides `libspert.so` and its CMake package.
 
 ```text
 -DSPINE_KERNEL_BUILD_BENCHMARKS=ON \
--DFETCHCONTENT_SOURCE_DIR_TCM="/path/to/spine-tcm" \
-```
-
-**For Clang 21.1 in SpacemiT 1.2.6**, also add this flag when building benchmarks.
-The TCM C sources use the `pause` instruction from the `Zihintpause` extension.
-
-```text
--DCMAKE_C_FLAGS=-march=rv64gcv_zfh_zvfh_zba_zicbop_zihintpause_xsmtvdotii \
 ```
 
 <details>
-<summary><strong>Optional · Build offline or without access to the mirror</strong></summary>
+<summary><strong>Optional · Build tests and benchmarks offline</strong></summary>
 
-Keep the options above for each enabled target. Add the matching source
-paths below, replacing the placeholders with absolute paths to existing
-source trees.
+In addition to the [two base dependencies](#get-the-dependencies), pass the
+source paths for the targets you enable.
 
 ```text
 -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST="/path/to/googletest" \
@@ -294,8 +275,6 @@ also install the selected executables in `$PREFIX/bin`.
 PREFIX="$BUILD/install"
 cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
-  -DFETCHCONTENT_SOURCE_DIR_SPINE-TENSOR-TYPES="$PWD/build/deps/types" \
-  -DFETCHCONTENT_SOURCE_DIR_SPINE-RUNTIME="$PWD/build/deps/runtime" \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_INSTALL_LIBDIR=lib
 cmake --build "$BUILD" --parallel 8
 cmake --install "$BUILD"
@@ -308,8 +287,9 @@ Use `$PREFIX/include` for headers and `$PREFIX/lib/libspekernel.a` when
 
 On the host, [enable the options](#enable-tests-and-benchmarks) you need and
 [install the RV64 build](#build-and-install-the-rv64-library). Copy the selected
-executables to a writable directory on a compatible RISC-V device.
-**On the device**, enter that directory before running the commands below.
+executables to a compatible RISC-V device. For standalone benchmarks, copy
+`$PREFIX/bin/` and `$PREFIX/lib/` together, preserving the `libspert.so.1` symlink.
+**On the device**, enter the directory containing the executables.
 
 #### Unit tests (GoogleTest)
 
@@ -352,6 +332,19 @@ bench_filter='^bench_reduce_max_nc<RvvBackend, float>/c:64/n:128/'
 Keep the physical core, build options and input shape fixed. Use QEMU for
 functional checks and target hardware for timing.
 
+**Checking TCM placement on K3.** Run the four FP16 convolution cases together.
+
+```bash
+./spine_bench_ime2 --benchmark_min_time=3x \
+  --benchmark_filter='^bench_direct_conv2d<Ime2Backend, .* EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP>/'
+```
+
+`AInTCM` and `BInTCM` request worker-local shared memory from Spine Runtime.
+`shared_bytes` reports the input bytes placed there, with 0, 48, 144 and 192 KiB
+expected for neither input, A, B and both inputs. If the request fails or
+exceeds capacity, both inputs stay in DRAM. The runtime can back shared memory
+with DRAM on systems without hardware TCM support, including QEMU.
+
 ### Build options
 
 The values below are the defaults. Pass `-DNAME=value` when configuring CMake to override them.
@@ -368,7 +361,7 @@ The values below are the defaults. Pass `-DNAME=value` when configuring CMake to
   successful RVV probe.<br>
   `SPINE_KERNEL_BUILD_TEST=OFF`
 - **Benchmarks.** [Benchmark targets](#benchmarks-google-benchmark) require a
-  successful RVV probe, Google Benchmark and the `spine-tcm` sources.<br>
+  successful RVV probe, Google Benchmark and the RV64 Spine Runtime SDK.<br>
   `SPINE_KERNEL_BUILD_BENCHMARKS=OFF`
 
 The top-level `SPINE_KERNEL_ENABLE_AME` option currently has no active backend.

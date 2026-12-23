@@ -26,9 +26,10 @@ esac
 # ---- 1. CMake configure ----
 echo "==> [1/4] CMake configure (checking toolchain, downloading dependencies)..."
 echo "    Toolchain: ${RISCV_ROOT_PATH}"
-echo "    This may take a while if FetchContent downloads google_benchmark / tcm / gtest..."
+echo "    This may take a while if FetchContent downloads spine-tensor-types / spine-runtime / gtest..."
 cmake ./ -B "${BUILD_DIR}" \
     -DCMAKE_TOOLCHAIN_FILE="./${TOOLCHAIN_FILE}" \
+    -DSPINE_KERNEL_DEPS_SOURCE=NEXUS \
     -DSPINE_KERNEL_BUILD_TEST=ON
 echo "==> [1/4] CMake configure done."
 

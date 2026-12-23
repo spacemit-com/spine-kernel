@@ -44,32 +44,25 @@
 
 **1. [获取依赖](#获取依赖)** → **2. [构建与安装](#构建与安装)** → **3. [运行示例](#运行第一个内核)**
 
-在 **x86-64 Linux** 上准备 CMake 3.27 或更高版本、Ninja、支持 C++17 的 GCC、`curl`、`tar` 和 `sha256sum`。从仓库根目录执行命令。运行示例无需 RISC-V 硬件。
+在 **x86-64 Linux** 上准备 CMake 3.27 或更高版本、Ninja 和支持 C++17 的 GCC。从仓库根目录执行命令。运行示例无需 RISC-V 硬件。
 
 ### 获取依赖
 
-默认配置从私有服务器获取运行时。以下命令下载公开发布的依赖包，并在解压前校验 SHA-256。
+CMake 在配置阶段自动下载所需归档包并校验 SHA-256。[cmake/deps.txt](cmake/deps.txt) 每行按 `name;nexus_url|upstream_url;sha256` 记录一项依赖。配置时可用 `-DSPINE_KERNEL_DEPS_SOURCE=<模式>` 选择下载源。
 
-> **说明 · 运行时 SDK**
->
-> 构建只需 [Spine Runtime SDK](https://github.com/spacemit-com/spine-runtime/releases/tag/0.7.6) 中的 `include/spert_arch_info.h`。请使用下方的 SDK 发布包，GitHub 自动生成的源码包不含该头文件。
+| 模式 | 下载顺序 |
+| :--- | :--- |
+| `AUTO`（默认） | 先尝试内网 Nexus，下载失败后自动尝试 GitHub。 |
+| `NEXUS` | 仅使用内网 Nexus。GitLab CI 交叉编译采用此模式。 |
+| `UPSTREAM` | 仅使用 GitHub，适合外网环境。 |
 
-```bash
-(
-  set -e
-  mkdir -p build/deps/types build/deps/runtime
-  cd build/deps
-  base=https://github.com/spacemit-com
-  rev=9984de2152bd3b69ebd297fa5ce853901e27ec58
-  curl -fsSL --retry 3 -o types.tar.gz \
-    "$base/spine-tensor-types/archive/$rev.tar.gz"
-  curl -fsSL --retry 3 -o runtime.tar.gz \
-    "$base/spine-runtime/releases/download/0.7.6/spine-runtime.x86_64.0.7.6.tar.gz"
-  echo 'a4dd48016ef62e2cdc0108194a9fb4d5e1a4d04c07df203e0cf2640309a5aea7  types.tar.gz' | sha256sum -c -
-  echo '7e1252af322088e34851391e6221f523468a6c417ea650148a769248ef8141ea  runtime.tar.gz' | sha256sum -c -
-  tar -xzf types.tar.gz -C types --strip-components=1
-  tar -xzf runtime.tar.gz -C runtime --strip-components=1
-)
+主库和单元测试只使用 [Spine Runtime SDK](https://github.com/spacemit-com/spine-runtime/releases/tag/0.7.6) 中的 `include/spert_arch_info.h`。基准测试还会链接目标平台的运行时库。
+
+离线构建时，在配置命令中指定解压后的张量类型源码和 runtime SDK 的绝对路径。构建 RV64 基准测试时请使用 RV64 版 SDK。
+
+```text
+-DFETCHCONTENT_SOURCE_DIR_SPINE-TENSOR-TYPES="/path/to/spine-tensor-types" \
+-DFETCHCONTENT_SOURCE_DIR_SPINE-RUNTIME="/path/to/runtime-sdk" \
 ```
 
 ### 构建与安装
@@ -86,8 +79,6 @@
 
 ```bash
 cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DFETCHCONTENT_SOURCE_DIR_SPINE-TENSOR-TYPES="$PWD/build/deps/types" \
-  -DFETCHCONTENT_SOURCE_DIR_SPINE-RUNTIME="$PWD/build/deps/runtime" \
   -DCMAKE_INSTALL_PREFIX="$PWD/build/host/install" -DCMAKE_INSTALL_LIBDIR=lib
 cmake --build build/host --parallel 4
 cmake --install build/host
@@ -148,11 +139,11 @@ add_subdirectory(third_party/spine-kernel)
 target_link_libraries(app PRIVATE spekernel)
 ```
 
-配置上层工程时，传入[主机端构建](#x86-64-linux)中的两个 `-DFETCHCONTENT_SOURCE_DIR_` 选项，并将两个依赖目录设为解压后的绝对路径。`spekernel` 目标会传递公开头文件路径和张量类型依赖。使用工厂函数时，请包含 [`<spe_kernel_cxx_helper.h>`](inc/spe_kernel_cxx_helper.h)。
+如果上层工程已提供 `spine::tensor_types` 和 `spine-runtime::spert` 或 `spert` 目标，CMake 会复用这些目标。`spekernel` 目标会传递公开头文件路径和张量类型依赖。使用工厂函数时，请包含 [`<spe_kernel_cxx_helper.h>`](inc/spe_kernel_cxx_helper.h)。
 
 ### 交叉编译与 RISC-V 设备测试
 
-在 x86-64 Linux 主机上[获取依赖](#获取依赖)后，可直接交叉编译，跳过主机库构建。0.7.6 版的 x86-64 和 RISC-V SDK 提供相同的架构头文件，构建本库无需链接 SDK 中的二进制库。
+可直接在 x86-64 Linux 主机上交叉编译。CMake 自动选择 RV64 版 SDK，沿用[主机端的下载源设置](#获取依赖)。
 
 #### 选择工具链
 
@@ -216,23 +207,16 @@ CMake 先查找 GTest，未找到时会从配置的镜像自动下载 GoogleTest
 
 CMake 先查找 Google Benchmark，未找到时会从配置的镜像自动下载 1.8.5 版。
 
-`spine-tcm` 仓库需要登录。以下示例使用本地 `spine-tcm` 3.0.2 源码。将 `/path/to/spine-tcm` 替换为包含 `include/spine_tcm.h`、`src/` 和 `vendor/` 的源码根目录绝对路径。
+RV64 版 SDK 提供 `libspert.so` 和对应的 CMake 配置文件。
 
 ```text
 -DSPINE_KERNEL_BUILD_BENCHMARKS=ON \
--DFETCHCONTENT_SOURCE_DIR_TCM="/path/to/spine-tcm" \
-```
-
-使用 **SpacemiT 1.2.6 中的 Clang 21.1** 构建基准测试时，还需追加以下参数。TCM 的 C 源码用到了 `Zihintpause` 扩展中的 `pause` 指令。
-
-```text
--DCMAKE_C_FLAGS=-march=rv64gcv_zfh_zvfh_zba_zicbop_zihintpause_xsmtvdotii \
 ```
 
 <details>
-<summary><strong>可选 · 离线构建或无法访问镜像</strong></summary>
+<summary><strong>可选 · 离线构建单元测试和基准测试</strong></summary>
 
-保留上面所选的编译选项，按需追加对应的源码路径参数。将占位路径替换为本地源码根目录的绝对路径。
+配置[两项基础依赖](#获取依赖)后，根据启用的测试目标追加对应的本地源码路径。
 
 ```text
 -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST="/path/to/googletest" \
@@ -251,8 +235,6 @@ CMake 先查找 Google Benchmark，未找到时会从配置的镜像自动下载
 PREFIX="$BUILD/install"
 cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
-  -DFETCHCONTENT_SOURCE_DIR_SPINE-TENSOR-TYPES="$PWD/build/deps/types" \
-  -DFETCHCONTENT_SOURCE_DIR_SPINE-RUNTIME="$PWD/build/deps/runtime" \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_INSTALL_LIBDIR=lib
 cmake --build "$BUILD" --parallel 8
 cmake --install "$BUILD"
@@ -262,7 +244,7 @@ cmake --install "$BUILD"
 
 ### 单元测试与基准测试
 
-在主机上[启用所需选项](#启用单元测试与基准测试)并[完成安装](#构建并安装-rv64-库)后，将对应程序复制到支持相应指令的 RISC-V 设备。**在设备上**进入程序所在的可写目录，再运行以下命令。
+在主机上[启用所需选项](#启用单元测试与基准测试)并[完成安装](#构建并安装-rv64-库)后，将对应程序复制到支持相应指令的 RISC-V 设备。独立构建基准测试时，请一并复制 `$PREFIX/bin/` 和 `$PREFIX/lib/`，保留 `libspert.so.1` 软链接。**在设备上**进入程序所在目录，再运行以下命令。
 
 #### 单元测试（GoogleTest）
 
@@ -296,6 +278,15 @@ bench_filter='^bench_reduce_max_nc<RvvBackend, float>/c:64/n:128/'
 
 **预期结果**　`reduce-max.json` 中应有 `aggregate_name` 为 `median` 的记录。核对 `time_unit` 后比较 `real_time`，保持物理核、构建选项和输入形状一致。可用 QEMU 验证功能，计时请使用目标硬件。
 
+**在 K3 上检查 TCM 使用情况**　一起运行以下四个 FP16 卷积用例。
+
+```bash
+./spine_bench_ime2 --benchmark_min_time=3x \
+  --benchmark_filter='^bench_direct_conv2d<Ime2Backend, .* EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP>/'
+```
+
+`AInTCM` 和 `BInTCM` 指定哪些输入向 Spine Runtime 申请当前工作线程的共享内存。`shared_bytes` 记录实际放入共享内存的输入字节数。两者都不放、仅放 A、仅放 B 和两者都放时，预期分别为 0、48、144 和 192 KiB。申请失败或总量超限时，两份输入都留在 DRAM。QEMU 等缺少硬件 TCM 支持的环境中，runtime 也可能用 DRAM 提供共享内存。
+
 ### 构建选项
 
 以下列出各选项的默认值。配置 CMake 时，用 `-DNAME=value` 指定新值。
@@ -308,7 +299,7 @@ bench_filter='^bench_reduce_max_nc<RvvBackend, float>/c:64/n:128/'
   `SPINE_KERNEL_BUILD_SHARED_LIB=OFF`
 - **单元测试**　启用后，RVV 探测通过时会添加 [GoogleTest 测试目标](#单元测试googletest)。<br>
   `SPINE_KERNEL_BUILD_TEST=OFF`
-- **基准测试**　启用后，RVV 探测通过时会添加[基准测试目标](#基准测试google-benchmark)。需要 Google Benchmark 和 `spine-tcm` 源码。<br>
+- **基准测试**　启用后，RVV 探测通过时会添加[基准测试目标](#基准测试google-benchmark)。需要 Google Benchmark 和 RV64 版 Spine Runtime SDK。<br>
   `SPINE_KERNEL_BUILD_BENCHMARKS=OFF`
 
 顶层 CMake 声明了 `SPINE_KERNEL_ENABLE_AME` 选项，当前版本尚未接入 AME 后端。使用 Ninja 时，请显式设置 `CMAKE_BUILD_TYPE`。
