@@ -4,7 +4,6 @@
 #pragma once
 
 #include "spe_kernel_func_types.h"
-#include "spe_kernel_v2_decl.h"
 
 #include <typeindex>
 
