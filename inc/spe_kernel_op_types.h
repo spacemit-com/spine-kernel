@@ -170,7 +170,6 @@ enum class spe_epilogue_type : int64_t {
     HP_REQUANT    = 5,
     HP_ADD_BIAS   = 6,
     MinMaxClip    = 7,
-    InplaceADD    = 8,
     InplaceMul    = 9,
     MulScalar     = 10,
     Swish         = 11,
@@ -342,17 +341,6 @@ constexpr size_t EPILOGUE_TYPE_MINMAXCLIP = (0x01 << mlir::speir::spekernel::spe
 
 constexpr size_t EPILOGUE_TYPE_ADD_BIAS = (0x01 << mlir::speir::spekernel::spe_epilogue_type::ADD_BIAS);
 
-constexpr size_t EPILOGUE_TYPE_INPLACE_ADD = (0x01 << mlir::speir::spekernel::spe_epilogue_type::InplaceADD);
-
-constexpr size_t EPILOGUE_TYPE_MINMAXCLIP_INPLACE_ADD =
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::InplaceADD) |
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::MinMaxClip);
-
-constexpr size_t EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD =
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::InplaceADD) |
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::ADD_BIAS) |
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::MinMaxClip);
-
 constexpr size_t EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP = (0x01 << mlir::speir::spekernel::spe_epilogue_type::ADD_BIAS) |
                                                      (0x01 << mlir::speir::spekernel::spe_epilogue_type::MinMaxClip);
 
@@ -383,7 +371,6 @@ constexpr size_t EPILOGUE_TYPE_MINMAXCLIP_REQUANT = (0x01 << mlir::speir::speker
 constexpr size_t EPILOGUE_TYPE_MINMAXCLIP_DEQUANT = (0x01 << mlir::speir::spekernel::spe_epilogue_type::DEQUANT) |
                                                     (0x01 << mlir::speir::spekernel::spe_epilogue_type::MinMaxClip);
 
-// INPLACE_ADD need in_type == out_type
 constexpr size_t EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT =
     (0x01 << mlir::speir::spekernel::spe_epilogue_type::REQUANT) |
     (0x01 << mlir::speir::spekernel::spe_epilogue_type::ADD_BIAS) |
@@ -403,12 +390,6 @@ constexpr size_t EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT =
 constexpr size_t EPILOGUE_TYPE_ADD_BIAS_DEQUANT = (0x01 << mlir::speir::spekernel::spe_epilogue_type::DEQUANT) |
                                                   (0x01 << mlir::speir::spekernel::spe_epilogue_type::ADD_BIAS);
 
-constexpr size_t EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT =
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::REQUANT) |
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::ADD_BIAS) |
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::MinMaxClip) |
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::InplaceADD);
-
 constexpr size_t EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT =
     (0x01 << mlir::speir::spekernel::spe_epilogue_type::HP_REQUANT) |
     (0x01 << mlir::speir::spekernel::spe_epilogue_type::HP_ADD_BIAS) |
@@ -418,12 +399,6 @@ constexpr size_t EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT =
     (0x01 << mlir::speir::spekernel::spe_epilogue_type::HP_DEQUANT) |
     (0x01 << mlir::speir::spekernel::spe_epilogue_type::HP_ADD_BIAS) |
     (0x01 << mlir::speir::spekernel::spe_epilogue_type::MinMaxClip);
-
-constexpr size_t EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT =
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::HP_REQUANT) |
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::HP_ADD_BIAS) |
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::MinMaxClip) |
-    (0x01 << mlir::speir::spekernel::spe_epilogue_type::InplaceADD);
 
 constexpr size_t EPILOGUE_TYPE_ADD_BIAS_SWISH_MINMAXCLIP_REQUANT =
     (0x01 << mlir::speir::spekernel::spe_epilogue_type::REQUANT) |

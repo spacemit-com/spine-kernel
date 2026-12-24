@@ -3,6 +3,7 @@
 
 #include "bench_backend_traits.h"
 #include "bench_util.h"
+#include "spe_kernel_cxx_v2.h"
 
 static const std::vector<std::string> bench_pack_slide_arg_names = { "M", "N" };
 
@@ -52,9 +53,16 @@ void bench_pack_slide_func(benchmark::State & state) {
     const std::array<int64_t, 2> OutStrideArray = { OutStride0, OutStride1 };
     const std::array<int64_t, 2> InSlide        = { Slide, 0 };
 
+    using Tile     = std::conditional_t<Perm_inner, mlir::speir::Tile2D_T<MB, NB>, mlir::speir::Tile2D<MB, NB>>;
+    using Outer    = std::conditional_t<Perm_outer, mlir::speir::ColMajor, mlir::speir::RowMajor>;
+    using Src      = mlir::speir::ConstPackedPtr<in_type, mlir::speir::Tile2D<1, 1>>;
+    using Out      = mlir::speir::PackedPtr<out_type, Tile, Outer>;
     auto core_info = Backend::GetCoreInfo();
-    auto self_func = mlir::speir::spekernel::get_spe_pack_slide_function(
-        core_info.arch_info.value, in_element_bytes, out_element_bytes, MB, NB, Perm_inner, Perm_outer);
+    auto self_func = mlir::speir::spekernel::get_spe_pack_slide_function_v2<Src, Out>(core_info.arch_info.value);
+    if (!self_func) {
+        state.SkipWithError("pack_slide function is not registered for this benchmark case");
+        return;
+    }
     self_func(InputTensorValues.data(), (int64_t) 0, InStrideArray, OutputTensorValues.data(), (int64_t) 0,
               OutStrideArray, InSizeArray, OutSizeArray, InSlide, (out_type *) &PadValue);
     for (auto _ : state) {
@@ -75,10 +83,18 @@ static void bench_pack_slide_cases(benchmark::internal::Benchmark * b) {
 }
 
 #if defined(BENCH_REGISTER_IME1)
-BENCHMARK_TEMPLATE(bench_pack_slide_func, Ime1Backend, 1, 1, 8, 8, false, false)->Apply(bench_pack_slide_cases)->UseRealTime();
-BENCHMARK_TEMPLATE(bench_pack_slide_func, Ime1Backend, 1, 1, 16, 16, false, false)->Apply(bench_pack_slide_cases)->UseRealTime();
+BENCHMARK_TEMPLATE(bench_pack_slide_func, Ime1Backend, 1, 1, 8, 8, false, false)
+    ->Apply(bench_pack_slide_cases)
+    ->UseRealTime();
+BENCHMARK_TEMPLATE(bench_pack_slide_func, Ime1Backend, 1, 1, 16, 16, false, false)
+    ->Apply(bench_pack_slide_cases)
+    ->UseRealTime();
 #endif  // BENCH_REGISTER_IME1
 #if defined(BENCH_REGISTER_IME2)
-BENCHMARK_TEMPLATE(bench_pack_slide_func, Ime2Backend, 1, 1, 8, 8, false, false)->Apply(bench_pack_slide_cases)->UseRealTime();
-BENCHMARK_TEMPLATE(bench_pack_slide_func, Ime2Backend, 1, 1, 16, 16, false, false)->Apply(bench_pack_slide_cases)->UseRealTime();
+BENCHMARK_TEMPLATE(bench_pack_slide_func, Ime2Backend, 1, 1, 8, 8, false, false)
+    ->Apply(bench_pack_slide_cases)
+    ->UseRealTime();
+BENCHMARK_TEMPLATE(bench_pack_slide_func, Ime2Backend, 1, 1, 16, 16, false, false)
+    ->Apply(bench_pack_slide_cases)
+    ->UseRealTime();
 #endif  // BENCH_REGISTER_IME2

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
+#include "spe_kernel_cxx_v2.h"
 #include "test_utils.h"
 
 namespace mlir::speir::spekernel::test {
@@ -97,6 +98,12 @@ SpineCoreInfo ime2_core_info() {
     return core_info;
 }
 
+using S4Lhs = ConstPackedPtr<int4x2_t, Tile2D<32, 16>>;
+using S4Rhs = ConstPackedPtr<int4x2_t, Tile2D<32, 16>>;
+using S4Out = PackedPtr<int4x2_t, Tile2D<1, 1>>;
+using U4Lhs = ConstPackedPtr<uint4x2_t, Tile2D<32, 16>>;
+using U4Out = PackedPtr<uint4x2_t, Tile2D<1, 1>>;
+
 }  // namespace
 
 TEST(Ime2Mmt4dQuantizeX4x4Hp, DispatchAndGenericKLoopMatchScalar) {
@@ -124,12 +131,10 @@ TEST(Ime2Mmt4dQuantizeX4x4Hp, DispatchAndGenericKLoopMatchScalar) {
     auto params  = buffers.epilogue(0.5f, 1, -3.0f, 3.0f);
     auto ref_out = buffers.out;
 
-    auto ime2_func   = get_spe_mmt4d_quantize_function(ime2_core_info().arch_info.value, typeid(int4x2_t),
-                                                       typeid(int4x2_t), typeid(int4x2_t), { kMb, kNb, kKb }, false,
-                                                       EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
-    auto scalar_func = get_spe_mmt4d_quantize_function(SpineCoreInfo().arch_info.value, typeid(int4x2_t),
-                                                       typeid(int4x2_t), typeid(int4x2_t), { kMb, kNb, kKb }, false,
-                                                       EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+    auto ime2_func = get_spe_mmt4d_quantize_function_v2<S4Lhs, S4Rhs, S4Out>(
+        ime2_core_info().arch_info.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+    auto scalar_func = get_spe_mmt4d_quantize_function_v2<S4Lhs, S4Rhs, S4Out>(
+        SpineCoreInfo().arch_info.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
 
     ASSERT_NE(ime2_func, nullptr);
     ASSERT_NE(scalar_func, nullptr);
@@ -160,9 +165,8 @@ TEST(Ime2Mmt4dQuantizeX4x4Hp, HandComputedTwoKGroupsAndOddNTail) {
     }
 
     auto params = buffers.epilogue(2.0f, -1, -1.75f, 1.75f);
-    auto func   = get_spe_mmt4d_quantize_function(ime2_core_info().arch_info.value, typeid(int4x2_t), typeid(int4x2_t),
-                                                  typeid(int4x2_t), { kMb, kNb, kKb }, false,
-                                                  EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+    auto func   = get_spe_mmt4d_quantize_function_v2<S4Lhs, S4Rhs, S4Out>(ime2_core_info().arch_info.value,
+                                                                          EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
     ASSERT_NE(func, nullptr);
 
     const auto lhs_stride = buffers.lhs_stride();
@@ -202,12 +206,10 @@ TEST(Ime2Mmt4dQuantizeX4x4Hp, AlignedNLoopAsmMLoopMatchesScalar) {
     auto params  = buffers.epilogue(0.75f, -1, -4.0f, 4.0f);
     auto ref_out = buffers.out;
 
-    auto ime2_func   = get_spe_mmt4d_quantize_function(ime2_core_info().arch_info.value, typeid(int4x2_t),
-                                                       typeid(int4x2_t), typeid(int4x2_t), { kMb, kNb, kKb }, false,
-                                                       EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
-    auto scalar_func = get_spe_mmt4d_quantize_function(SpineCoreInfo().arch_info.value, typeid(int4x2_t),
-                                                       typeid(int4x2_t), typeid(int4x2_t), { kMb, kNb, kKb }, false,
-                                                       EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+    auto ime2_func = get_spe_mmt4d_quantize_function_v2<S4Lhs, S4Rhs, S4Out>(
+        ime2_core_info().arch_info.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+    auto scalar_func = get_spe_mmt4d_quantize_function_v2<S4Lhs, S4Rhs, S4Out>(
+        SpineCoreInfo().arch_info.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
     ASSERT_NE(ime2_func, nullptr);
     ASSERT_NE(scalar_func, nullptr);
 
@@ -249,12 +251,10 @@ TEST(Ime2Mmt4dQuantizeX4x4Hp, KLoopPairAndTailCountsMatchScalar) {
         auto params  = buffers.epilogue(0.75f, 1, -5.0f, 5.0f);
         auto ref_out = buffers.out;
 
-        auto ime2_func   = get_spe_mmt4d_quantize_function(ime2_core_info().arch_info.value, typeid(int4x2_t),
-                                                           typeid(int4x2_t), typeid(int4x2_t), { kMb, kNb, kKb }, false,
-                                                           EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
-        auto scalar_func = get_spe_mmt4d_quantize_function(SpineCoreInfo().arch_info.value, typeid(int4x2_t),
-                                                           typeid(int4x2_t), typeid(int4x2_t), { kMb, kNb, kKb }, false,
-                                                           EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+        auto ime2_func = get_spe_mmt4d_quantize_function_v2<S4Lhs, S4Rhs, S4Out>(
+            ime2_core_info().arch_info.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+        auto scalar_func = get_spe_mmt4d_quantize_function_v2<S4Lhs, S4Rhs, S4Out>(
+            SpineCoreInfo().arch_info.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
         ASSERT_NE(ime2_func, nullptr);
         ASSERT_NE(scalar_func, nullptr);
 
@@ -280,9 +280,8 @@ TEST(Ime2Mmt4dQuantizeX4x4Hp, UnsignedLhsHandComputedSaturation) {
     std::fill(buffers.scale.begin(), buffers.scale.end(), static_cast<_spe_fp16_>(0.03125f));
 
     auto params = buffers.epilogue(1.0f, 8, -16.0f, 16.0f);
-    auto func   = get_spe_mmt4d_quantize_function(ime2_core_info().arch_info.value, typeid(uint4x2_t), typeid(int4x2_t),
-                                                  typeid(uint4x2_t), { kMb, kNb, kKb }, false,
-                                                  EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+    auto func   = get_spe_mmt4d_quantize_function_v2<U4Lhs, S4Rhs, U4Out>(ime2_core_info().arch_info.value,
+                                                                          EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
     ASSERT_NE(func, nullptr);
 
     const auto lhs_stride = buffers.lhs_stride();
@@ -330,12 +329,10 @@ TEST(Ime2Mmt4dQuantizeX4x4Hp, UnsignedLhsMatchesScalarForAlignedAndTailShapes) {
         auto params  = buffers.epilogue(0.75f, 7, -4.0f, 4.0f);
         auto ref_out = buffers.out;
 
-        auto ime2_func   = get_spe_mmt4d_quantize_function(ime2_core_info().arch_info.value, typeid(uint4x2_t),
-                                                           typeid(int4x2_t), typeid(uint4x2_t), { kMb, kNb, kKb }, false,
-                                                           EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
-        auto scalar_func = get_spe_mmt4d_quantize_function(SpineCoreInfo().arch_info.value, typeid(uint4x2_t),
-                                                           typeid(int4x2_t), typeid(uint4x2_t), { kMb, kNb, kKb },
-                                                           false, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+        auto ime2_func = get_spe_mmt4d_quantize_function_v2<U4Lhs, S4Rhs, U4Out>(
+            ime2_core_info().arch_info.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+        auto scalar_func = get_spe_mmt4d_quantize_function_v2<U4Lhs, S4Rhs, U4Out>(
+            SpineCoreInfo().arch_info.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
         ASSERT_NE(ime2_func, nullptr);
         ASSERT_NE(scalar_func, nullptr);
 
@@ -350,5 +347,11 @@ TEST(Ime2Mmt4dQuantizeX4x4Hp, UnsignedLhsMatchesScalarForAlignedAndTailShapes) {
         EXPECT_EQ(buffers.out, ref_out);
     }
 }
+
+using S4Lhs = ConstPackedPtr<int4x2_t, Tile2D<32, 16>>;
+using S4Rhs = ConstPackedPtr<int4x2_t, Tile2D<32, 16>>;
+using S4Out = PackedPtr<int4x2_t, Tile2D<1, 1>>;
+using U4Lhs = ConstPackedPtr<uint4x2_t, Tile2D<32, 16>>;
+using U4Out = PackedPtr<uint4x2_t, Tile2D<1, 1>>;
 
 }  // namespace mlir::speir::spekernel::test

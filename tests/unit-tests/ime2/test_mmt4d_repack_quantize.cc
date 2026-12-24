@@ -237,10 +237,10 @@ std::string ime2_generate_mmt4d_repack_quantize_cases_name(
 /**
  * @brief Macro to register test suites with different configurations.
  *
- * Test coverage matrix (12 suites):
+ * Test coverage matrix (8 suites):
  * - Row sum: r0 (no), r1 (yes)
  * - Bias: b0 (no), b1 (yes)
- * - Epilogue types: REQUANT, INPLACE_ADD_REQUANT, DEQUANT
+ * - Epilogue types: REQUANT, DEQUANT
  */
 #define REGISTER_MMT4D_REPACK_QUANTIZE_TEST(NAME, LHS_TYPE, RHS_TYPE, OUT_TYPE, KERNEL_BLOCK, EPILOGUE, ROWSUM_NULL, \
                                             BIAS_NULL)                                                               \
@@ -252,14 +252,6 @@ std::string ime2_generate_mmt4d_repack_quantize_cases_name(
                              ime2_generate_mmt4d_repack_quantize_cases_name);
 
 // r0_b0: No row sum, no bias
-REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8s8_m16n32k16_bias_clip_inplace_add_rq_r0_b0,
-                                    int8_t,
-                                    int8_t,
-                                    int8_t,
-                                    spe_kernel_block_m16n32k16,
-                                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                                    false,
-                                    false);
 REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8s8_m16n32k16_bias_clip_rq_r0_b0,
                                     int8_t,
                                     int8_t,
@@ -278,14 +270,6 @@ REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8f32_m16n32k16_dq_bias_clip_r0_b0,
                                     false);
 
 // r0_b1: No row sum, with bias
-REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8s8_m16n32k16_bias_clip_inplace_add_rq_r0_b1,
-                                    int8_t,
-                                    int8_t,
-                                    int8_t,
-                                    spe_kernel_block_m16n32k16,
-                                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                                    false,
-                                    true);
 REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8s8_m16n32k16_bias_clip_rq_r0_b1,
                                     int8_t,
                                     int8_t,
@@ -304,14 +288,6 @@ REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8f32_m16n32k16_dq_bias_clip_r0_b1,
                                     true);
 
 // r1_b1: With row sum, with bias
-REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8s8_m16n32k16_bias_clip_inplace_add_rq_r1_b1,
-                                    int8_t,
-                                    int8_t,
-                                    int8_t,
-                                    spe_kernel_block_m16n32k16,
-                                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                                    true,
-                                    true);
 REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8s8_m16n32k16_bias_clip_rq_r1_b1,
                                     int8_t,
                                     int8_t,
@@ -330,14 +306,6 @@ REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8f32_m16n32k16_dq_bias_clip_r1_b1,
                                     true);
 
 // r1_b0: With row sum, no bias
-REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8s8_m16n32k16_bias_clip_inplace_add_rq_r1_b0,
-                                    int8_t,
-                                    int8_t,
-                                    int8_t,
-                                    spe_kernel_block_m16n32k16,
-                                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                                    true,
-                                    false);
 REGISTER_MMT4D_REPACK_QUANTIZE_TEST(s8s8s8_m16n32k16_bias_clip_rq_r1_b0,
                                     int8_t,
                                     int8_t,

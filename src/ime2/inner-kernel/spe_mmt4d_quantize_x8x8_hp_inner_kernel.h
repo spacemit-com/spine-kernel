@@ -26,34 +26,6 @@ SPINE_FORCE_INLINE void _spe_mmt4d_quantize_m32n32k16_hp_rq_bias_clip(const void
                      : "memory", "cc", "t0", "t2", "t4", "t5", "t6", "a1", "a2", "a3", "a4", "s1", "s2", "s3", "s4");
 }
 
-SPINE_FORCE_INLINE void _spe_mmt4d_quantize_m32n32k16_hp_rq_bias_clip_inplaceadd(const void * lhs,
-                                                                                 const void * rhs,
-                                                                                 const void * bias,
-                                                                                 const void * scale,
-                                                                                 void *       out,
-                                                                                 int64_t      out_stride,
-                                                                                 int64_t      kc,
-                                                                                 int64_t      mr,
-                                                                                 int64_t      nr,
-                                                                                 _spe_fp16_   in_zp,
-                                                                                 _spe_fp16_   in_scale,
-                                                                                 _spe_fp16_   out_zp,
-                                                                                 _spe_fp16_   out_scale,
-                                                                                 _spe_fp16_   min,
-                                                                                 _spe_fp16_   max) {
-    const _spe_fp16_ sat_min = (_spe_fp16_) -128.f;
-    const _spe_fp16_ sat_max = (_spe_fp16_) 127.f;
-
-    __asm__ volatile(
-        MMT4D_QUANTIZE_X8X8_HP_STAGE_PREPROCESS MMT4D_QUANTIZE_X8X8_HP_STAGE_COMPUTE
-            MMT4D_QUANTIZE_X8X8_HP_STAGE_POSTPROCESS_INPLACEADD MMT4D_QUANTIZE_X8X8_HP_STAGE_STORE_INPLACEADD
-        : [out] "+r"(out)
-        : [mr] "r"(mr), [a] "r"(lhs), [b] "r"(rhs), [kc] "r"(kc), [out_zp] "f"(out_zp), [in_zp] "f"(in_zp),
-          [out_scale] "f"(out_scale), [in_scale] "f"(in_scale), [scale] "r"(scale), [crs] "r"(out_stride),
-          [bias] "r"(bias), [min] "f"(min), [max] "f"(max), [nr] "r"(nr), [sat_min] "f"(sat_min), [sat_max] "f"(sat_max)
-        : "memory", "cc", "t0", "t2", "t4", "t5", "t6", "a1", "a2", "a3", "a4", "s1", "s2", "s3", "s4");
-}
-
 SPINE_FORCE_INLINE void _spe_mmt4d_quantize_m32n32k16_hp_rq_bias_clip_add(const void * lhs,
                                                                           const void * rhs,
                                                                           const void * bias,

@@ -1886,6 +1886,117 @@
 
 #define TRANSB_STORE_FP32_M8N16K8_EXACT_BIAS_CLIP
 
+// Used by: fp32_m8n16k8_exact_bias_clip_add (clip BEFORE adding residual)
+#define TRANSB_POSTSTORE_FP32_M8N16K8_EXACT_BIAS_CLIP_ADD                 \
+        "vsetvli        " _TMP_VL2 "," _TMP_VL ",e32,m2, tu, mu     \n\t" \
+        "beqz           " _BIAS_PTR ",  BIAS_END%=                  \n\t" \
+        "vle32.v        v24, (" _BIAS_PTR ")                        \n\t" \
+        "add            " _BIAS_PTR ", " _BIAS_OFF ", " _BIAS_PTR " \n\t" \
+        "vsetvli        " _TMP_VL2 "," _TMP_VL ",e32,m2, tu, mu     \n\t" \
+        "vfadd.vv       v0, v0, v24                                 \n\t" \
+        "vfadd.vv       v2, v2, v24                                 \n\t" \
+        "vfadd.vv       v4, v4, v24                                 \n\t" \
+        "vfadd.vv       v6, v6, v24                                 \n\t" \
+        "vfadd.vv       v8, v8, v24                                 \n\t" \
+        "vfadd.vv       v10,v10, v24                                \n\t" \
+        "vfadd.vv       v12,v12, v24                                \n\t" \
+        "vfadd.vv       v14,v14, v24                                \n\t" \
+        "BIAS_END%=:                                                \n\t" \
+        "vfmin.vf       v0,v0," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v0,v0," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v2,v2," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v2,v2," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v4,v4," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v4,v4," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v6,v6," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v6,v6," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v8,v8," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v8,v8," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v10,v10," _MAX_VAL "                        \n\t" \
+        "vfmax.vf       v10,v10," _MIN_VAL "                        \n\t" \
+        "vfmin.vf       v12,v12," _MAX_VAL "                        \n\t" \
+        "vfmax.vf       v12,v12," _MIN_VAL "                        \n\t" \
+        "vfmin.vf       v14,v14," _MAX_VAL "                        \n\t" \
+        "vfmax.vf       v14,v14," _MIN_VAL "                        \n\t" \
+        "ld             " _A_PTR0 ", %[out_rhs]                     \n\t" \
+        "ld             " _A_PTR1 ", %[out_rhs_s]                   \n\t" \
+        "mv             " _A_PTR2 ", " _TMP_MBLK "                  \n\t" \
+        "vle32.v        v16, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v0, v0, v16                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v18, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v2, v2, v18                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v20, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v4, v4, v20                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v22, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v6, v6, v22                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v24, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v8, v8, v24                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v26, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v10, v10, v26                               \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v28, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v12, v12, v28                               \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v30, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v14, v14, v30                               \n\t" \
+        "RES_END%=:                                                 \n\t" \
+        "mv             " _B_PTR2 "," _OUT_C "                      \n\t" \
+        "vse32.v        v0, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v2, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v4, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v6, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v8, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v10,(" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v12, (" _B_PTR2 ")                          \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v14, (" _B_PTR2 ")                          \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "QUIT%=:                                                    \n\t" \
+        "sub            " _TMP_VL ", " _TMP_VL ", " _TMP_VL2 "      \n\t" \
+        "addi           " _TMP_NC ", " _TMP_NC ", -1                \n\t" \
+        "add            " _OUT_C ", " _OUT_C ", " _DST_OFFSET "     \n\t" \
+        "bgtz           " _TMP_NC ",  loop_nc%=                     \n\t"
+
 // Used by: fp32_m8n16k8_exact_none
 #define TRANSB_POSTSTORE_FP32_M8N16K8_EXACT_NONE                          \
         "vsetvli        " _TMP_VL2 "," _TMP_VL ",e32,m2, tu, mu     \n\t" \
@@ -2022,6 +2133,117 @@
         TRANSB_POSTSTORE_FP32_M8N32K8_EXACT_BIAS_CLIP
 
 #define TRANSB_STORE_FP32_M8N32K8_EXACT_BIAS_CLIP
+
+// Used by: fp32_m8n32k8_exact_bias_clip_add (clip BEFORE adding residual)
+#define TRANSB_POSTSTORE_FP32_M8N32K8_EXACT_BIAS_CLIP_ADD                 \
+        "vsetvli        " _TMP_VL2 "," _TMP_VL ",e32,m1, tu, mu     \n\t" \
+        "beqz           " _BIAS_PTR ",  BIAS_END%=                  \n\t" \
+        "vle32.v        v24, (" _BIAS_PTR ")                        \n\t" \
+        "add            " _BIAS_PTR ", " _BIAS_OFF ", " _BIAS_PTR " \n\t" \
+        "vsetvli        " _TMP_VL2 "," _TMP_VL ",e32,m1, tu, mu     \n\t" \
+        "vfadd.vv       v0, v0, v24                                 \n\t" \
+        "vfadd.vv       v2, v2, v24                                 \n\t" \
+        "vfadd.vv       v4, v4, v24                                 \n\t" \
+        "vfadd.vv       v6, v6, v24                                 \n\t" \
+        "vfadd.vv       v8, v8, v24                                 \n\t" \
+        "vfadd.vv       v10,v10, v24                                \n\t" \
+        "vfadd.vv       v12,v12, v24                                \n\t" \
+        "vfadd.vv       v14,v14, v24                                \n\t" \
+        "BIAS_END%=:                                                \n\t" \
+        "vfmin.vf       v0,v0," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v0,v0," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v2,v2," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v2,v2," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v4,v4," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v4,v4," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v6,v6," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v6,v6," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v8,v8," _MAX_VAL "                          \n\t" \
+        "vfmax.vf       v8,v8," _MIN_VAL "                          \n\t" \
+        "vfmin.vf       v10,v10," _MAX_VAL "                        \n\t" \
+        "vfmax.vf       v10,v10," _MIN_VAL "                        \n\t" \
+        "vfmin.vf       v12,v12," _MAX_VAL "                        \n\t" \
+        "vfmax.vf       v12,v12," _MIN_VAL "                        \n\t" \
+        "vfmin.vf       v14,v14," _MAX_VAL "                        \n\t" \
+        "vfmax.vf       v14,v14," _MIN_VAL "                        \n\t" \
+        "ld             " _A_PTR0 ", %[out_rhs]                     \n\t" \
+        "ld             " _A_PTR1 ", %[out_rhs_s]                   \n\t" \
+        "mv             " _A_PTR2 ", " _TMP_MBLK "                  \n\t" \
+        "vle32.v        v16, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v0, v0, v16                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v18, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v2, v2, v18                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v20, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v4, v4, v20                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v22, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v6, v6, v22                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v24, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v8, v8, v24                                 \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v26, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v10, v10, v26                               \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v28, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v12, v12, v28                               \n\t" \
+        "addi           " _A_PTR2 ", " _A_PTR2 ", -1                \n\t" \
+        "add            " _A_PTR0 ", " _A_PTR0 ", " _A_PTR1 "       \n\t" \
+        "blez           " _A_PTR2 ", RES_END%=                      \n\t" \
+        "vle32.v        v30, (" _A_PTR0 ")                          \n\t" \
+        "vfadd.vv       v14, v14, v30                               \n\t" \
+        "RES_END%=:                                                 \n\t" \
+        "mv             " _B_PTR2 "," _OUT_C "                      \n\t" \
+        "vse32.v        v0, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v2, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v4, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v6, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v8, (" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v10,(" _B_PTR2 ")                           \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v12, (" _B_PTR2 ")                          \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "blez           " _TMP_MBLK ", QUIT%=                       \n\t" \
+        "vse32.v        v14, (" _B_PTR2 ")                          \n\t" \
+        "addi           " _TMP_MBLK ", " _TMP_MBLK ", -1            \n\t" \
+        "add            " _B_PTR2 ", " _OUT_STRIDE ", " _B_PTR2 "   \n\t" \
+        "QUIT%=:                                                    \n\t" \
+        "sub            " _TMP_VL ", " _TMP_VL ", " _TMP_VL2 "      \n\t" \
+        "addi           " _TMP_NC ", " _TMP_NC ", -1                \n\t" \
+        "add            " _OUT_C ", " _OUT_C ", " _DST_OFFSET "     \n\t" \
+        "bgtz           " _TMP_NC ",  loop_nc%=                     \n\t"
 
 // Used by: fp32_m8n32k8_exact_mulscalar
 #define TRANSB_POSTSTORE_FP32_M8N32K8_EXACT_MULSCALAR                     \
@@ -2629,6 +2851,50 @@
         TRANSB_POSTPROCESS_FP16_M8N16K8_EXACT_NONE
 
 /* ====================== Gen1 STORE macros ====================== */
+
+// Post-clip FP16 residual add (e16, m1): expects clipped FP16 outputs in v16..v30
+#define TRANSB_RESIDUAL_ADD_FP16_M8N16K8_EXACT                            \
+        "ld             " _ARG0 ", %[RES]                           \n\t" \
+        "ld             " _ARG1 ", %[RS]                            \n\t" \
+        "mv             " _TMP_KC ", " _DIM_M "                     \n\t" \
+        "vle16.v        v0, (" _ARG0 ")                             \n\t" \
+        "vfadd.vv       v16, v16, v0                                \n\t" \
+        "addi           " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
+        "add            " _ARG0 ", " _ARG0 ", " _ARG1 "             \n\t" \
+        "blez           " _TMP_KC ", RES_END%=                      \n\t" \
+        "vle16.v        v1, (" _ARG0 ")                             \n\t" \
+        "vfadd.vv       v18, v18, v1                                \n\t" \
+        "addi           " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
+        "add            " _ARG0 ", " _ARG0 ", " _ARG1 "             \n\t" \
+        "blez           " _TMP_KC ", RES_END%=                      \n\t" \
+        "vle16.v        v2, (" _ARG0 ")                             \n\t" \
+        "vfadd.vv       v20, v20, v2                                \n\t" \
+        "addi           " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
+        "add            " _ARG0 ", " _ARG0 ", " _ARG1 "             \n\t" \
+        "blez           " _TMP_KC ", RES_END%=                      \n\t" \
+        "vle16.v        v3, (" _ARG0 ")                             \n\t" \
+        "vfadd.vv       v22, v22, v3                                \n\t" \
+        "addi           " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
+        "add            " _ARG0 ", " _ARG0 ", " _ARG1 "             \n\t" \
+        "blez           " _TMP_KC ", RES_END%=                      \n\t" \
+        "vle16.v        v4, (" _ARG0 ")                             \n\t" \
+        "vfadd.vv       v24, v24, v4                                \n\t" \
+        "addi           " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
+        "add            " _ARG0 ", " _ARG0 ", " _ARG1 "             \n\t" \
+        "blez           " _TMP_KC ", RES_END%=                      \n\t" \
+        "vle16.v        v5, (" _ARG0 ")                             \n\t" \
+        "vfadd.vv       v26, v26, v5                                \n\t" \
+        "addi           " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
+        "add            " _ARG0 ", " _ARG0 ", " _ARG1 "             \n\t" \
+        "blez           " _TMP_KC ", RES_END%=                      \n\t" \
+        "vle16.v        v6, (" _ARG0 ")                             \n\t" \
+        "vfadd.vv       v28, v28, v6                                \n\t" \
+        "addi           " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
+        "add            " _ARG0 ", " _ARG0 ", " _ARG1 "             \n\t" \
+        "blez           " _TMP_KC ", RES_END%=                      \n\t" \
+        "vle16.v        v7, (" _ARG0 ")                             \n\t" \
+        "vfadd.vv       v30, v30, v7                                \n\t" \
+        "RES_END%=:                                                 \n\t"
 
 // Used by: fp16_m8n16k8_exact_bias_clip, fp16_m8n16k8_exact_none
 #define TRANSB_STORE_FP16_M8N16K8_EXACT                                   \

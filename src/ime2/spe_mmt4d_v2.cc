@@ -55,13 +55,10 @@ auto spe_mmt4d_v2(lhs_type lhs,
                 } else if constexpr (epilogue_type == EPILOGUE_TYPE_ADD_BIAS_PRELU_MINMAXCLIP) {
                     ime2::_spe_hpgemm_impl_m16n32k8_bias_prelu_minmax(mr, nr, kc, a, b, bias, c, out_stride[1],
                                                                       p.PReLU.alpha, lo, hi);
-                } else if constexpr (epilogue_type == EPILOGUE_TYPE_ADD_BIAS_LEAKYRELU_MINMAXCLIP) {
+                } else {
+                    static_assert(epilogue_type == EPILOGUE_TYPE_ADD_BIAS_LEAKYRELU_MINMAXCLIP);
                     ime2::_spe_hpgemm_impl_m16n32k8_bias_leakyrelu_minmax(mr, nr, kc, a, b, bias, c, out_stride[1],
                                                                           p.LeakyRelu.alpha, lo, hi);
-                } else {
-                    static_assert(epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD);
-                    ime2::_spe_hpgemm_impl_m16n32k8_bias_minmax_inplace_add(mr, nr, kc, a, b, bias, c, out_stride[1],
-                                                                            lo, hi);
                 }
             }
         }
@@ -126,16 +123,6 @@ spe_mmt4d_function_def get_spe_mmt4d_function_v2(uint64_t march, std::type_index
               ime2::spe_mmt4d_v2<
                   ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
                   PackedPtr<_spe_fp16_, Tile2D<1, 1>>, EPILOGUE_TYPE_NONE>> },
-        { typeid(std::tuple<
-              ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
-              PackedPtr<_spe_fp16_, Tile2D<1, 1>>>),
-          EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD,
-          &spe_mmt4d_entry_v2<
-              ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
-              PackedPtr<_spe_fp16_, Tile2D<1, 1>>,
-              ime2::spe_mmt4d_v2<
-                  ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
-                  PackedPtr<_spe_fp16_, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD>> },
         { typeid(std::tuple<
               ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
               PackedPtr<_spe_fp16_, Tile2D<1, 1>>>),

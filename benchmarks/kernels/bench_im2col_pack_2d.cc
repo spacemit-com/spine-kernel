@@ -3,11 +3,21 @@
 
 #include "bench_backend_traits.h"
 #include "bench_util.h"
+#include "spe_kernel_cxx_v2.h"
 
 static const std::vector<std::string> im2col_pack_2d_arg_names = { "oh", "ow" };
 
-template <typename Backend, typename in_type, typename out_type, int64_t mb, int64_t kb, int64_t kernel_h,
-          int64_t kernel_w, int64_t stride_h, int64_t stride_w, int64_t dilation_h, int64_t dilation_w,
+template <typename Backend,
+          typename in_type,
+          typename out_type,
+          int64_t mb,
+          int64_t kb,
+          int64_t kernel_h,
+          int64_t kernel_w,
+          int64_t stride_h,
+          int64_t stride_w,
+          int64_t dilation_h,
+          int64_t dilation_w,
           int64_t input_channels>
 void bench_im2col_pack_2d_impl(benchmark::State & state) {
     const int64_t in_element_bytes  = sizeof(in_type);
@@ -40,10 +50,11 @@ void bench_im2col_pack_2d_impl(benchmark::State & state) {
     const std::array<int64_t, 4> out_shape_array  = { oh, ow, input_channels };
     const std::array<int64_t, 2> out_stride_array = { out_stride_0, out_stride_1 };
 
+    using Layout   = mlir::speir::PackedPtr<std::array<std::byte, sizeof(out_type)>, mlir::speir::Tile2D<mb, kb>>;
     auto core_info = Backend::GetCoreInfo();
-    auto self_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function(
-        core_info.arch_info.value, in_element_bytes, out_element_bytes, mb, kb, { kernel_h, kernel_w },
-        { stride_h, stride_w }, { dilation_h, dilation_w });
+    auto self_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function_v2(
+        core_info.arch_info.value, typeid(Layout), { kernel_h, kernel_w }, { stride_h, stride_w },
+        { dilation_h, dilation_w });
     if (!self_func) {
         state.SkipWithError("im2col_pack_2d function is not available for this benchmark combination");
         return;
@@ -61,12 +72,12 @@ void bench_im2col_pack_2d_impl(benchmark::State & state) {
         benchmark::ClobberMemory();
     }
 
-    const double logical_read_bytes = static_cast<double>(output_count) * kernel_h * kernel_w * input_channels *
-                                      sizeof(in_type);
+    const double logical_read_bytes =
+        static_cast<double>(output_count) * kernel_h * kernel_w * input_channels * sizeof(in_type);
     const double packed_write_bytes = static_cast<double>(out_size) * sizeof(out_type);
-    state.counters["GBS"] = benchmark::Counter(state.iterations() * (logical_read_bytes + packed_write_bytes) /
-                                                    (1024.0 * 1024.0 * 1024.0),
-                                                benchmark::Counter::kIsRate);
+    state.counters["GBS"] =
+        benchmark::Counter(state.iterations() * (logical_read_bytes + packed_write_bytes) / (1024.0 * 1024.0 * 1024.0),
+                           benchmark::Counter::kIsRate);
 }
 
 static void im2col_pack_2d_patch_cases(benchmark::internal::Benchmark * b) {
@@ -103,13 +114,9 @@ void bench_rvv_im2col_pack_2d_s8s8_m8k8_k7x8_s2x2_d1x1_c4(benchmark::State & sta
     bench_im2col_pack_2d_impl<RvvBackend, int8_t, int8_t, 8, 8, 7, 8, 2, 2, 1, 1, 4>(state);
 }
 
-BENCHMARK(bench_rvv_im2col_pack_2d_f32f32_m16k8_k8x8_s8x8_d1x1_c4)
-    ->Apply(im2col_pack_2d_patch_cases)
-    ->UseRealTime();
+BENCHMARK(bench_rvv_im2col_pack_2d_f32f32_m16k8_k8x8_s8x8_d1x1_c4)->Apply(im2col_pack_2d_patch_cases)->UseRealTime();
 BENCHMARK(bench_rvv_im2col_pack_2d_f32f32_m16k8_k16x16_s16x16_d1x1_c4)
     ->Apply(im2col_pack_2d_patch_cases)
     ->UseRealTime();
-BENCHMARK(bench_rvv_im2col_pack_2d_s8s8_m8k8_k7x8_s2x2_d1x1_c4)
-    ->Apply(im2col_pack_2d_s8_cases)
-    ->UseRealTime();
-#endif // BENCH_REGISTER_RVV
+BENCHMARK(bench_rvv_im2col_pack_2d_s8s8_m8k8_k7x8_s2x2_d1x1_c4)->Apply(im2col_pack_2d_s8_cases)->UseRealTime();
+#endif  // BENCH_REGISTER_RVV

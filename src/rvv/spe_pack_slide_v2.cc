@@ -23,8 +23,8 @@ auto spe_pack_slide_v2(in_type in,
         scalar::spe_pack_slide_v2(in, in_stride, out, out_stride, in_size, out_size, slide, pad);
         return;
     }
-    rvv::spe_pack_slide<sizeof(typename in_type::elem_t), sizeof(typename out_type::elem_t), out_type::tile_r,
-                        out_type::tile_c, is_col_major_tile<out_type>, has_col_major_outer<out_type>>(
+    detail::rvv_pack_slide<sizeof(typename in_type::elem_t), sizeof(typename out_type::elem_t), out_type::tile_r,
+                           out_type::tile_c, is_col_major_tile<out_type>, has_col_major_outer<out_type>>(
         const_cast<typename in_type::raw_elem_t *>(in.data()), 0, in_stride, out.data(), 0, out_stride, in_size,
         { out_size[0], out_size[1], out_type::inner_tile::sizes[0], out_type::inner_tile::sizes[1] }, slide, pad);
 }

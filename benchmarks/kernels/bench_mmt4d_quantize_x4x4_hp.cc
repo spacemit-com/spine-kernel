@@ -3,6 +3,7 @@
 
 #include "bench_backend_traits.h"
 #include "bench_util.h"
+#include "spe_kernel_cxx_v2.h"
 
 namespace {
 
@@ -84,9 +85,11 @@ void bench_mmt4d_quantize_x4x4_hp(benchmark::State & state) {
     };
 
     const auto core_info = Backend::GetCoreInfo();
-    const auto func      = mlir::speir::spekernel::get_spe_mmt4d_quantize_function(
-        core_info.arch_info.value, typeid(lhs_type), typeid(int4x2_t), typeid(out_type), { kMb, kNb, kKb }, false,
-        EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+    using Lhs            = mlir::speir::ConstPackedPtr<lhs_type, mlir::speir::Tile2D<32, 16>>;
+    using Rhs            = mlir::speir::ConstPackedPtr<int4x2_t, mlir::speir::Tile2D<32, 16>>;
+    using Out            = mlir::speir::PackedPtr<out_type, mlir::speir::Tile2D<1, 1>>;
+    const auto func      = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(
+        core_info.arch_info.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
     if (!func) {
         state.SkipWithError("packed x4 mmt4d_quantize function is not registered");
         return;

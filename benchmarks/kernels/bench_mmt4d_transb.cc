@@ -3,6 +3,7 @@
 
 #include "bench_backend_traits.h"
 #include "bench_util.h"
+#include "spe_kernel_cxx_v2.h"
 
 static const std::vector<std::string> scalar_mmt4d_transb_arg_names_tcm     = { "M", "N", "K" };
 static const std::vector<std::string> scalar_mmt4d_transb_arg_names_tcm_tcm = {
@@ -17,7 +18,7 @@ template <typename Backend> void bench_mmt4d_transb_f32_m8n16k128(benchmark::Sta
     benchmark::DoNotOptimize(N);
     benchmark::DoNotOptimize(K);
 
-    int64_t       kb         = 128;
+    int64_t       kb         = 8;
     int64_t       mb         = 8;
     int64_t       nb         = 16;
     const int64_t kc         = (K + kb - 1) / kb;
@@ -66,10 +67,16 @@ template <typename Backend> void bench_mmt4d_transb_f32_m8n16k128(benchmark::Sta
     std::array<int64_t, 2> out_stride          = { static_cast<int64_t>(nc * mb * nb * sizeof(float)),
                                                    static_cast<int64_t>(mb * nb * sizeof(float)) };
 
+    using Lhs      = mlir::speir::ConstPackedPtr<float, mlir::speir::Tile2D<8, 8>>;
+    using Rhs      = mlir::speir::ConstPackedPtr<float, mlir::speir::Tile2D_T<16, 8>>;
+    using Out      = mlir::speir::PackedPtr<float, mlir::speir::Tile2D<8, 16>>;
     auto core_info = Backend::GetCoreInfo();
-    auto self_func = mlir::speir::spekernel::get_spe_mmt4d_transb_function(core_info.arch_info.value, typeid(float),
-                                                                           typeid(float), typeid(float), { mb, nb, kb },
-                                                                           true, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP);
+    auto self_func = mlir::speir::spekernel::get_spe_mmt4d_function_v2<Lhs, Rhs, Out>(
+        core_info.arch_info.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP);
+    if (!self_func) {
+        state.SkipWithError("mmt4d_transb function is not registered for this benchmark case");
+        return;
+    }
     self_func(lhs_tensor_values.data(), lhs_offset, lhs_stride, rhs_tensor_values.data(), rhs_offset, rhs_stride,
               out_tensor_values.data(), out_offset, out_stride, M, N, K, 0, 0, &epilogue);
 

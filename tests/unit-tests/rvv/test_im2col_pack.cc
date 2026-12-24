@@ -10,6 +10,7 @@
  * operations.
  */
 
+#include "spe_kernel_cxx_v2.h"
 #include "test_utils.h"
 
 namespace mlir::speir::spekernel {
@@ -68,19 +69,14 @@ class RvvIm2colPack2dTest : public ::testing::TestWithParam<std::tuple<int64_t, 
         core_info_scalar.arch_info.fields.core_ext_info.fields.rvv = 0;
         core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
 
-        auto ref_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function(
-            core_info_scalar.arch_info.value, in_element_bytes, out_element_bytes, mb, kb, { kernel_h, kernel_w },
-            { stride_h, stride_w }, { dilation_h, dilation_w });
-        if constexpr (std::is_same_v<in_type, _spe_fp16_>) {
-            // The FP16 3x4 path falls back to scalar v1, so use scalar v2 as the reference.
-            using Layout = PackedPtr<std::array<std::byte, sizeof(out_type)>, Tile2D<mb, kb>>;
-            ref_func     = get_spe_im2col_pack_2d_function_v2(0, typeid(Layout), { kernel_h, kernel_w },
-                                                              { stride_h, stride_w }, { dilation_h, dilation_w });
-            ASSERT_TRUE(ref_func);
-        }
-        auto self_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function(
-            core_info_rvv.arch_info.value, in_element_bytes, out_element_bytes, mb, kb, { kernel_h, kernel_w },
-            { stride_h, stride_w }, { dilation_h, dilation_w });
+        using Layout  = PackedPtr<std::array<std::byte, sizeof(out_type)>, Tile2D<mb, kb>>;
+        auto ref_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function_v2(
+            core_info_scalar.arch_info.value, typeid(Layout), { kernel_h, kernel_w }, { stride_h, stride_w },
+            { dilation_h, dilation_w });
+        auto self_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function_v2(
+            core_info_rvv.arch_info.value, typeid(Layout), { kernel_h, kernel_w }, { stride_h, stride_w },
+            { dilation_h, dilation_w });
+        ASSERT_TRUE(ref_func && self_func);
 
         ref_func(input_tensor_values.data(), (int64_t) 0, in_stride_array, ref_tensor_values.data(), (int64_t) 0,
                  out_stride_array, in_shape_array.data(), out_shape_array.data(), 0, 0, 0, 0, (int64_t) 0, output_count,
@@ -140,8 +136,8 @@ std::vector<std::tuple<int64_t, int64_t>> rvv_generate_patch_im2col_pack_2d_case
     return {
         { 1,  1  },
         { 1,  15 },
-        { 4,  4 },
-        { 5,  7 },
+        { 4,  4  },
+        { 5,  7  },
         { 16, 16 },
         { 40, 40 },
     };

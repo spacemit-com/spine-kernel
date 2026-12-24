@@ -6,7 +6,8 @@
 
 #include <algorithm>
 
-namespace mlir::speir::spekernel::rvv {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::rvv;
 
 template <typename element_type,
           size_t mb,
@@ -240,7 +241,7 @@ SPINE_FORCE_INLINE void spe_im2col_pack_2d_s8_m8k8_fallback(MEMREF_ARGDEF_STRIDE
 // mc * mb = ceil_align(output_count, mb)
 // ic * kernel_size
 template <>
-void spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 7, 8, 2, 2, 1, 1>(
+void rvv_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 7, 8, 2, 2, 1, 1>(
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
     const int64_t * input_shape,
@@ -293,7 +294,7 @@ void spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 7, 8, 2, 2, 1, 1>(
 }
 
 template <>
-void spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 3, 4, 2, 2, 1, 1>(
+void rvv_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 3, 4, 2, 2, 1, 1>(
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
     const int64_t * input_shape,
@@ -328,21 +329,33 @@ void spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 3, 4, 2, 2, 1, 1>(
                 _spe_im2col_pack_2d_s8_m8k8_k3x4s2_ic4(input_ptr + oh * 2 * in_stride[0] + ow * 2 * in_stride[1],
                                                        output_ptr + mc * out_stride[0], in_stride, out_stride);
             } else {
-                scalar::spe_im2col_pack_2d<1, 1, 8, 8, 3, 4, 2, 2, 1, 1>(
-                    in, in_offset, in_stride, out, out_offset + mc * out_stride[0], out_stride, input_shape,
-                    output_shape, 0, 0, 0, 0, mz, count, pad_raw);
+                scalar::spe_im2col_pack_2d_v2<ConstPackedPtr<std::array<std::byte, 1>, Tile2D<1, 1>>,
+                                              PackedPtr<std::array<std::byte, 1>, Tile2D<8, 8>>, 3, 4, 2, 2, 1, 1>(
+                    ConstPackedPtr<std::array<std::byte, 1>, Tile2D<1, 1>>(
+                        reinterpret_cast<const std::array<std::byte, 1> *>(byte_offset(in, in_offset))),
+                    in_stride,
+                    PackedPtr<std::array<std::byte, 1>, Tile2D<8, 8>>(reinterpret_cast<std::array<std::byte, 1> *>(
+                        byte_offset(out, out_offset + mc * out_stride[0]))),
+                    out_stride, { input_shape[0], input_shape[1] }, { output_shape[0], output_shape[1] }, 0, 0, 0, 0,
+                    mz, count, pad_raw);
             }
         }
         return;
     }
 #endif
-    scalar::spe_im2col_pack_2d<1, 1, 8, 8, 3, 4, 2, 2, 1, 1>(in, in_offset, in_stride, out, out_offset, out_stride,
-                                                             input_shape, output_shape, pad_left, pad_right, pad_top,
-                                                             pad_bottom, output_start, output_count, pad_raw);
+    scalar::spe_im2col_pack_2d_v2<ConstPackedPtr<std::array<std::byte, 1>, Tile2D<1, 1>>,
+                                  PackedPtr<std::array<std::byte, 1>, Tile2D<8, 8>>, 3, 4, 2, 2, 1, 1>(
+        ConstPackedPtr<std::array<std::byte, 1>, Tile2D<1, 1>>(
+            reinterpret_cast<const std::array<std::byte, 1> *>(byte_offset(in, in_offset))),
+        in_stride,
+        PackedPtr<std::array<std::byte, 1>, Tile2D<8, 8>>(
+            reinterpret_cast<std::array<std::byte, 1> *>(byte_offset(out, out_offset))),
+        out_stride, { input_shape[0], input_shape[1] }, { output_shape[0], output_shape[1] }, pad_left, pad_right,
+        pad_top, pad_bottom, output_start, output_count, pad_raw);
 }
 
 template <>
-void spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 6, 6, 2, 2, 1, 1>(
+void rvv_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 6, 6, 2, 2, 1, 1>(
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
     const int64_t * input_shape,
@@ -354,7 +367,9 @@ void spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 6, 6, 2, 2, 1, 1>(
     int64_t         output_start,
     int64_t         output_count,
     void *          pad_raw) {
-    constexpr auto scalar_pack = &scalar::spe_im2col_pack_2d<1, 1, 8, 8, 6, 6, 2, 2, 1, 1>;
+    constexpr auto scalar_pack =
+        &scalar::spe_im2col_pack_2d_v2<ConstPackedPtr<std::array<std::byte, 1>, Tile2D<1, 1>>,
+                                       PackedPtr<std::array<std::byte, 1>, Tile2D<8, 8>>, 6, 6, 2, 2, 1, 1>;
 #if defined(__riscv_vector)
     constexpr int64_t mb = 8, stride = 2, channels = 4;
     if (in_stride[1] == channels && pad_left == 0 && pad_right == 0 && pad_top == 0 && pad_bottom == 0) {
@@ -369,89 +384,25 @@ void spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 6, 6, 2, 2, 1, 1>(
                 const auto * row = input + stride * (oh * in_stride[0] + ow * channels);
                 _spe_im2col_pack_2d_s8_m8k8_k6x6s2_ic4(row, panel, in_stride, out_stride);
             } else {
-                scalar_pack(in, in_offset, in_stride, panel, 0, out_stride, input_shape, output_shape, 0, 0, 0, 0,
-                            start, count, pad_raw);
+                scalar_pack(ConstPackedPtr<std::array<std::byte, 1>, Tile2D<1, 1>>(
+                                reinterpret_cast<const std::array<std::byte, 1> *>(input)),
+                            in_stride,
+                            PackedPtr<std::array<std::byte, 1>, Tile2D<8, 8>>(
+                                reinterpret_cast<std::array<std::byte, 1> *>(panel)),
+                            out_stride, { input_shape[0], input_shape[1] }, { output_shape[0], output_shape[1] }, 0, 0,
+                            0, 0, start, count, pad_raw);
             }
         }
         return;
     }
 #endif
-    scalar_pack(in, in_offset, in_stride, out, out_offset, out_stride, input_shape, output_shape, pad_left, pad_right,
-                pad_top, pad_bottom, output_start, output_count, pad_raw);
+    scalar_pack(ConstPackedPtr<std::array<std::byte, 1>, Tile2D<1, 1>>(
+                    reinterpret_cast<const std::array<std::byte, 1> *>(byte_offset(in, in_offset))),
+                in_stride,
+                PackedPtr<std::array<std::byte, 1>, Tile2D<8, 8>>(
+                    reinterpret_cast<std::array<std::byte, 1> *>(byte_offset(out, out_offset))),
+                out_stride, { input_shape[0], input_shape[1] }, { output_shape[0], output_shape[1] }, pad_left,
+                pad_right, pad_top, pad_bottom, output_start, output_count, pad_raw);
 }
 
-spe_im2col_pack_2d_function_def get_spe_im2col_pack_2d_function(const uint64_t           march,
-                                                                const size_t             in_element_bytes,
-                                                                const size_t             out_element_bytes,
-                                                                const size_t             mb,
-                                                                const size_t             kb,
-                                                                const std::array<int, 2> expand_kernel_shape,
-                                                                const std::array<int, 2> format_strides,
-                                                                const std::array<int, 2> format_dilations) {
-    SpineArchInfoDef arch_info;
-    arch_info.value = march;
-    if (!(arch_info.fields.core_ext_info.fields.rvv & 0xFF)) {
-        return nullptr;
-    }
-
-    struct spe_im2col_pack_2d_dispatch_entry_t {
-        size_t                          in_element_bytes;
-        size_t                          out_element_bytes;
-        size_t                          mb;
-        size_t                          kb;
-        std::array<int, 2>              expand_kernel_shape;
-        std::array<int, 2>              format_strides;
-        std::array<int, 2>              format_dilations;
-        spe_im2col_pack_2d_function_def func;
-    };
-
-    // clang-format off
-    static const std::vector<spe_im2col_pack_2d_dispatch_entry_t> func_table = {
-        { sizeof(float), sizeof(float),
-          16, 8,
-          { 8, 8 },
-          { 8, 8 },
-          { 1, 1 },
-          spe_im2col_pack_2d_f32_m16k8_patch<8, 8, 8, 8> },
-
-        { sizeof(float), sizeof(float),
-          16, 8,
-          { 16, 16 },
-          { 16, 16 },
-          { 1, 1 },
-          spe_im2col_pack_2d_f32_m16k8_patch<16, 16, 16, 16> },
-
-        { sizeof(int8_t), sizeof(int8_t),
-          8, 8,
-          { 3, 4 },
-          { 2, 2 },
-          { 1, 1 },
-          spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 3, 4, 2, 2, 1, 1> },
-
-        { sizeof(int8_t), sizeof(int8_t),
-          8, 8,
-          { 6, 6 },
-          { 2, 2 },
-          { 1, 1 },
-          spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 6, 6, 2, 2, 1, 1> },
-
-        { sizeof(int8_t), sizeof(int8_t),
-          8, 8,
-          { 7, 8 },
-          { 2, 2 },
-          { 1, 1 },
-          spe_im2col_pack_2d<sizeof(int8_t), sizeof(int8_t), 8, 8, 7, 8, 2, 2, 1, 1> },
-    };
-    // clang-format on
-
-    for (const auto & entry : func_table) {
-        if (entry.in_element_bytes == in_element_bytes && entry.out_element_bytes == out_element_bytes &&
-            entry.mb == mb && entry.kb == kb && entry.expand_kernel_shape == expand_kernel_shape &&
-            entry.format_strides == format_strides && entry.format_dilations == format_dilations) {
-            return entry.func;
-        }
-    }
-    return nullptr;
-}
-
-}  // namespace mlir::speir::spekernel::rvv
+}  // namespace mlir::speir::spekernel::detail

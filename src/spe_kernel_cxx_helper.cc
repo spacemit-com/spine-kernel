@@ -555,56 +555,6 @@ spe_im2col_function_def get_spe_im2col_function(const uint64_t march, const size
     return nullptr;
 }
 
-spe_im2col_pack_2d_function_def get_spe_im2col_pack_2d_function(const uint64_t           march,
-                                                                const size_t             in_element_bytes,
-                                                                const size_t             out_element_bytes,
-                                                                const size_t             mb,
-                                                                const size_t             kb,
-                                                                const std::array<int, 2> expand_kernel_shape,
-                                                                const std::array<int, 2> format_strides,
-                                                                const std::array<int, 2> format_dilations) {
-    spe_im2col_pack_2d_function_def func;
-    RISCV_IME2_FUNC_INSTANCE(
-        func,
-        ime2::get_spe_im2col_pack_2d_function(march, in_element_bytes, out_element_bytes, mb, kb, expand_kernel_shape,
-                                              format_strides, format_dilations),
-        im2col_pack_2d_ime2);
-    RISCV_RVV_FUNC_INSTANCE(func,
-                            rvv::get_spe_im2col_pack_2d_function(march, in_element_bytes, out_element_bytes, mb, kb,
-                                                                 expand_kernel_shape, format_strides, format_dilations),
-                            im2col_pack_2d_rvv);
-    GENERIC_FUNC_INSTANCE(
-        func,
-        scalar::get_spe_im2col_pack_2d_function(march, in_element_bytes, out_element_bytes, mb, kb, expand_kernel_shape,
-                                                format_strides, format_dilations),
-        im2col_pack_2d_scalar);
-    return nullptr;
-}
-
-spe_patch_embedding_pack_3d_function_def get_spe_patch_embedding_pack_3d_function(
-    const uint64_t           march,
-    const size_t             in_element_bytes,
-    const size_t             out_element_bytes,
-    const size_t             mb,
-    const size_t             nb,
-    const std::array<int, 2> expand_kernel_shape,
-    const std::array<int, 2> format_strides,
-    const std::array<int, 2> format_dilations,
-    const std::array<int, 4> expand_pad) {
-    spe_patch_embedding_pack_3d_function_def func;
-    RISCV_IME2_FUNC_INSTANCE(func,
-                             ime2::get_spe_patch_embedding_pack_3d_function(march, in_element_bytes, out_element_bytes,
-                                                                            mb, nb, expand_kernel_shape, format_strides,
-                                                                            format_dilations, expand_pad),
-                             patch_embedding_pack_3d_ime2);
-    GENERIC_FUNC_INSTANCE(func,
-                          scalar::get_spe_patch_embedding_pack_3d_function(march, in_element_bytes, out_element_bytes,
-                                                                           mb, nb, expand_kernel_shape, format_strides,
-                                                                           format_dilations, expand_pad),
-                          patch_embedding_pack_3d_scalar);
-    return nullptr;
-}
-
 spe_patch_embedding_pack_3d_v2_function_def get_spe_patch_embedding_pack_3d_v2_function(
     const uint64_t           march,
     const size_t             in_element_bytes,
@@ -636,26 +586,6 @@ spe_col2im_nwc_function_def get_spe_col2im_nwc_function(const uint64_t         m
                             im2col_transpose_rvv);
     GENERIC_FUNC_INSTANCE(func, scalar::get_spe_col2im_nwc_function(march, in_type, out_type, rank, epilogue_type),
                           im2col_transpose_scalar);
-    return nullptr;
-}
-
-spe_pack_function_def get_spe_pack_function(const uint64_t march,
-                                            const size_t   in_element_bytes,
-                                            const size_t   out_element_bytes,
-                                            const size_t   mb,
-                                            const size_t   nb,
-                                            const bool     perm_inner,
-                                            const bool     perm_outer) {
-    spe_pack_function_def func;
-    RISCV_IME2_FUNC_INSTANCE(
-        func, ime2::get_spe_pack_function(march, in_element_bytes, out_element_bytes, mb, nb, perm_inner, perm_outer),
-        pack_ime2);
-    RISCV_RVV_FUNC_INSTANCE(
-        func, rvv::get_spe_pack_function(march, in_element_bytes, out_element_bytes, mb, nb, perm_inner, perm_outer),
-        pack_rvv);
-    GENERIC_FUNC_INSTANCE(
-        func, scalar::get_spe_pack_function(march, in_element_bytes, out_element_bytes, mb, nb, perm_inner, perm_outer),
-        pack_scalar);
     return nullptr;
 }
 
@@ -699,29 +629,6 @@ spe_repack_function_def get_spe_repack_function(const uint64_t march,
     spe_pack_function_def func;
     RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_repack_function(march, in_out_element_bytes, mb, nb), repack_rvv);
     GENERIC_FUNC_INSTANCE(func, scalar::get_spe_repack_function(march, in_out_element_bytes, mb, nb), repack_scalar);
-    return nullptr;
-}
-
-spe_pack_slide_function_def get_spe_pack_slide_function(const uint64_t march,
-                                                        const size_t   in_element_bytes,
-                                                        const size_t   out_element_bytes,
-                                                        const size_t   mb,
-                                                        const size_t   nb,
-                                                        const bool     perm_inner,
-                                                        const bool     perm_outer) {
-    spe_pack_slide_function_def func;
-    RISCV_IME2_FUNC_INSTANCE(
-        func,
-        ime2::get_spe_pack_slide_function(march, in_element_bytes, out_element_bytes, mb, nb, perm_inner, perm_outer),
-        pack_slide_ime2);
-    RISCV_RVV_FUNC_INSTANCE(
-        func,
-        rvv::get_spe_pack_slide_function(march, in_element_bytes, out_element_bytes, mb, nb, perm_inner, perm_outer),
-        pack_slide_rvv);
-    GENERIC_FUNC_INSTANCE(
-        func,
-        scalar::get_spe_pack_slide_function(march, in_element_bytes, out_element_bytes, mb, nb, perm_inner, perm_outer),
-        pack_slide_scalar);
     return nullptr;
 }
 
@@ -827,67 +734,6 @@ spe_direct_conv1d_quantize_channel_function_def get_spe_direct_conv1d_quantize_c
     return nullptr;
 }
 
-spe_mmt4d_function_def get_spe_mmt4d_function(const uint64_t         march,
-                                              const std::type_info & lhs_type,
-                                              const std::type_info & rhs_type,
-                                              const std::type_info & out_type,
-                                              std::array<int, 3>     kernel_block,
-                                              bool                   blockwise_output,
-                                              size_t                 epilogue_type) {
-    spe_mmt4d_function_def func;
-    RISCV_IME2_FUNC_INSTANCE(func,
-                             ime2::get_spe_mmt4d_function(march, lhs_type, rhs_type, out_type, kernel_block,
-                                                          blockwise_output, epilogue_type),
-                             mmt4d_ime2);
-    GENERIC_FUNC_INSTANCE(func,
-                          scalar::get_spe_mmt4d_function(march, lhs_type, rhs_type, out_type, kernel_block,
-                                                         blockwise_output, epilogue_type),
-                          mmt4d_scalar);
-    return nullptr;
-}
-
-spe_mmt4d_quantize_function_def get_spe_mmt4d_quantize_function(const uint64_t         march,
-                                                                const std::type_info & lhs_type,
-                                                                const std::type_info & rhs_type,
-                                                                const std::type_info & out_type,
-                                                                std::array<int, 3>     kernel_block,
-                                                                bool                   blockwise_output,
-                                                                size_t                 epilogue_type) {
-    spe_mmt4d_quantize_function_def func;
-    RISCV_IME2_FUNC_INSTANCE(func,
-                             ime2::get_spe_mmt4d_quantize_function(march, lhs_type, rhs_type, out_type, kernel_block,
-                                                                   blockwise_output, epilogue_type),
-                             mmt4d_quantize_ime2);
-    RISCV_IME1_FUNC_INSTANCE(func,
-                             ime1::get_spe_mmt4d_quantize_function(march, lhs_type, rhs_type, out_type, kernel_block,
-                                                                   blockwise_output, epilogue_type),
-                             mmt4d_quantize_ime1);
-    GENERIC_FUNC_INSTANCE(func,
-                          scalar::get_spe_mmt4d_quantize_function(march, lhs_type, rhs_type, out_type, kernel_block,
-                                                                  blockwise_output, epilogue_type),
-                          mmt4d_quantize_scalar);
-    return nullptr;
-}
-
-spe_mmt4d_transb_function_def get_spe_mmt4d_transb_function(const uint64_t         march,
-                                                            const std::type_info & lhs_type,
-                                                            const std::type_info & rhs_type,
-                                                            const std::type_info & out_type,
-                                                            std::array<int, 3>     kernel_block,
-                                                            bool                   blockwise_output,
-                                                            size_t                 epilogue_type) {
-    spe_mmt4d_transb_function_def func;
-    RISCV_RVV_FUNC_INSTANCE(func,
-                            rvv::get_spe_mmt4d_transb_function(march, lhs_type, rhs_type, out_type, kernel_block,
-                                                               blockwise_output, epilogue_type),
-                            mmt4d_transb_rvv);
-    GENERIC_FUNC_INSTANCE(func,
-                          scalar::get_spe_mmt4d_transb_function(march, lhs_type, rhs_type, out_type, kernel_block,
-                                                                blockwise_output, epilogue_type),
-                          mmt4d_transb_scalar);
-    return nullptr;
-}
-
 spe_mmt4d_repack_quantize_function_def get_spe_mmt4d_repack_quantize_function(const uint64_t         march,
                                                                               const std::type_info & lhs_type,
                                                                               const std::type_info & rhs_type,
@@ -975,6 +821,7 @@ spe_mmt4d_add_function_def get_spe_mmt4d_add_function_v2(uint64_t march, std::ty
     spe_mmt4d_add_function_def func;
     RISCV_IME2_FUNC_INSTANCE(func, ime2::get_spe_mmt4d_add_function_v2(march, operands, epilogue),
                              spe_mmt4d_add_ime2_v2);
+    RISCV_RVV_FUNC_INSTANCE(func, rvv::get_spe_mmt4d_add_function_v2(march, operands, epilogue), spe_mmt4d_add_rvv_v2);
     GENERIC_FUNC_INSTANCE(func, scalar::get_spe_mmt4d_add_function_v2(march, operands, epilogue),
                           spe_mmt4d_add_scalar_v2);
     return nullptr;

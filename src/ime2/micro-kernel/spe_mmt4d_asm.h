@@ -23,11 +23,10 @@
  *
  * Supported epilogues:
  * (1) EPILOGUE_TYPE_NONE
- * (2) EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP
- * (3) EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP
- * (4) EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD
- * (5) EPILOGUE_TYPE_ADD_BIAS_PRELU_MINMAXCLIP
- * (6) EPILOGUE_TYPE_ADD_BIAS_LEAKYRELU_MINMAXCLIP
+ * (2) EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP (and residual add)
+ * (3) EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP (and residual add)
+ * (4) EPILOGUE_TYPE_ADD_BIAS_PRELU_MINMAXCLIP
+ * (5) EPILOGUE_TYPE_ADD_BIAS_LEAKYRELU_MINMAXCLIP
  */
 
 /* ============================================================================
@@ -313,27 +312,6 @@
 #define MMT4D_FP16_M16N32K8_POSTPROCESS_MULSCALAR                                               \
     MMT4D_FP16_M16N32K8_POSTPROCESS_NONE_IMPL(_N, _M, _TMP_VL, _TMP_KC) \
 MMT4D_FP16_MUL_SCALAR_M16N32_IMPL(_FSCALAR, _N,  _TMP_VL)
-
-/* Postprocess with bias, minmax, and inplace add */
-#define MMT4D_FP16_M16N32K8_POSTPROCESS_BIAS_MINMAX_INPLACE_IMPL(BIAS, C, CS, N, M, TMP_VL, TMP_KC, A0) \
-    "vsetvli            " TMP_VL ", zero, e32, m1               \n\t"                           \
-    MMT4D_FP16_UNPACK_M16N32                                                                    \
-    /* Check if bias is null */                                                                 \
-    "beq                " BIAS ", zero, INPLACE_ADD%=           \n\t"                           \
-    /* Load FP32 bias vector */                                                                 \
-    "vsetvli            " TMP_VL ", " N ", e32, m1              \n\t"                           \
-    "vle32.v            v0, (" BIAS ")                          \n\t"                           \
-    MMT4D_FP16_ADD_BIAS_M16N32_IMPL(BIAS)                                                       \
-    "INPLACE_ADD%=:                                             \n\t"                           \
-    MMT4D_FP16_INPLACE_ADD_LOAD_LT16_IMPL(C, CS, N, M, TMP_VL, TMP_KC, A0)                      \
-    "CLIP%=:                                                    \n\t"                           \
-    "vsetvli            " TMP_VL ", " N ", e16, mf2             \n\t"                           \
-    "srli               " TMP_KC ", " M ", 4                    \n\t"                           \
-    MMT4D_FP16_CONVERT_M16N32                                                                   \
-    MMT4D_FP16_MINMAX_M16N32_IMPL(_MIN, _MAX)
-
-#define MMT4D_FP16_M16N32K8_POSTPROCESS_BIAS_MINMAX_INPLACE                                     \
-    MMT4D_FP16_M16N32K8_POSTPROCESS_BIAS_MINMAX_INPLACE_IMPL(_BIAS, _C, _CS, _N, _M, _TMP_VL, _TMP_KC, _A0)
 
 /* ============================================================================
  * Store Stage: Save results to memory with M bounds checking
@@ -837,115 +815,140 @@ MMT4D_FP16_MUL_SCALAR_M16N32_IMPL(_FSCALAR, _N,  _TMP_VL)
     MMT4D_FP16_SAVING_LT16_IMPL(_C, _CS, _M)
 
 /* ============================================================================
- * Inplace Add: Load existing C values and add to accumulators
+ * Post-Clip Residual Add: Load FP16 residual and add in FP16 (e16, mf2)
  * ============================================================================
- * Used for residual/skip connections
+ * Expects vsetvli already configured to (N, e16, mf2), v16..v31 holding
+ * clipped FP16 outputs, and TMP_KC == (M >> 4). Preserves TMP_KC == (M >> 4)
+ * on exit for the subsequent STORE stage.
  */
-
-/* Load C values and add to accumulators (FP16 input, FP32 accumulator) */
-#define MMT4D_FP16_INPLACE_ADD_LOAD_LT16_IMPL(C, CS, N, M, TMP_VL, TMP_KC, A0)                  \
-    "vsetvli            " TMP_VL ", " N ", e16, mf2             \n\t"                           \
-    "addi               " A0 ", " C ", 0                        \n\t"                           \
+#define MMT4D_FP16_RESIDUAL_ADD_M16N32_IMPL(RES, RS, M, TMP_KC, A0)                             \
+    "addi               " A0 ", " RES ", 0                      \n\t"                           \
+    "bnez               " TMP_KC ", RES_ADD_M16%=               \n\t"                           \
     "addi               " TMP_KC ", " M ", 0                    \n\t"                           \
-                                                                                                \
     "vle16.v            v0, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v16, v16, v0                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v1, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v17, v17, v1                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v2, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v18, v18, v2                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v3, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v19, v19, v3                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v4, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v20, v20, v4                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v5, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v21, v21, v5                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v6, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v22, v22, v6                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v7, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v23, v23, v7                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v8, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v24, v24, v8                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v9, (" A0 ")                            \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v25, v25, v9                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v10, (" A0 ")                           \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v26, v26, v10                           \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v11, (" A0 ")                           \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v27, v27, v11                           \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v12, (" A0 ")                           \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v28, v28, v12                           \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v13, (" A0 ")                           \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
+    "vfadd.vv           v29, v29, v13                           \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "blez               " TMP_KC ", RES_ADD_LT16_END%=          \n\t"                           \
     "vle16.v            v14, (" A0 ")                           \n\t"                           \
-    "add                " A0 ", " A0 ", " CS "                  \n\t"                           \
-    "addi               " TMP_KC ", " TMP_KC ", -1              \n\t"                           \
-    "blez               " TMP_KC ", LOAD_END%=                  \n\t"                           \
-                                                                                                \
+    "vfadd.vv           v30, v30, v14                           \n\t"                           \
+    "RES_ADD_LT16_END%=:                                        \n\t"                           \
+    "li                 " TMP_KC ", 0                           \n\t"                           \
+    "jal                x0, RES_ADD_DONE%=                      \n\t"                           \
+    "RES_ADD_M16%=:                                             \n\t"                           \
+    "vle16.v            v0, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v1, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v2, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v3, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v4, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v5, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v6, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v7, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v8, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v9, (" A0 ")                            \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v10, (" A0 ")                           \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v11, (" A0 ")                           \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v12, (" A0 ")                           \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v13, (" A0 ")                           \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
+    "vle16.v            v14, (" A0 ")                           \n\t"                           \
+    "add                " A0 ", " A0 ", " RS "                  \n\t"                           \
     "vle16.v            v15, (" A0 ")                           \n\t"                           \
-    "LOAD_END%=:                                                \n\t"                           \
-                                                                                                \
-    /* Add loaded FP16 values to FP32 accumulators (widening add) */                            \
-    "vfwadd.wv          v16, v16, v0                            \n\t"                           \
-    "vfwadd.wv          v17, v17, v1                            \n\t"                           \
-    "vfwadd.wv          v18, v18, v2                            \n\t"                           \
-    "vfwadd.wv          v19, v19, v3                            \n\t"                           \
-    "vfwadd.wv          v20, v20, v4                            \n\t"                           \
-    "vfwadd.wv          v21, v21, v5                            \n\t"                           \
-    "vfwadd.wv          v22, v22, v6                            \n\t"                           \
-    "vfwadd.wv          v23, v23, v7                            \n\t"                           \
-    "vfwadd.wv          v24, v24, v8                            \n\t"                           \
-    "vfwadd.wv          v25, v25, v9                            \n\t"                           \
-    "vfwadd.wv          v26, v26, v10                           \n\t"                           \
-    "vfwadd.wv          v27, v27, v11                           \n\t"                           \
-    "vfwadd.wv          v28, v28, v12                           \n\t"                           \
-    "vfwadd.wv          v29, v29, v13                           \n\t"                           \
-    "vfwadd.wv          v30, v30, v14                           \n\t"                           \
-    "vfwadd.wv          v31, v31, v15                           \n\t"
-
-#define MMT4D_FP16_INPLACE_ADD_LOAD_LT16                                                        \
-    MMT4D_FP16_INPLACE_ADD_LOAD_LT16_IMPL(_C, _CS, _N, _M, _TMP_VL, _TMP_KC, _A0)
+    "vfadd.vv           v16, v16, v0                            \n\t"                           \
+    "vfadd.vv           v17, v17, v1                            \n\t"                           \
+    "vfadd.vv           v18, v18, v2                            \n\t"                           \
+    "vfadd.vv           v19, v19, v3                            \n\t"                           \
+    "vfadd.vv           v20, v20, v4                            \n\t"                           \
+    "vfadd.vv           v21, v21, v5                            \n\t"                           \
+    "vfadd.vv           v22, v22, v6                            \n\t"                           \
+    "vfadd.vv           v23, v23, v7                            \n\t"                           \
+    "vfadd.vv           v24, v24, v8                            \n\t"                           \
+    "vfadd.vv           v25, v25, v9                            \n\t"                           \
+    "vfadd.vv           v26, v26, v10                           \n\t"                           \
+    "vfadd.vv           v27, v27, v11                           \n\t"                           \
+    "vfadd.vv           v28, v28, v12                           \n\t"                           \
+    "vfadd.vv           v29, v29, v13                           \n\t"                           \
+    "vfadd.vv           v30, v30, v14                           \n\t"                           \
+    "vfadd.vv           v31, v31, v15                           \n\t"                           \
+    "RES_ADD_DONE%=:                                            \n\t"
 
 // clang-format on
 #endif

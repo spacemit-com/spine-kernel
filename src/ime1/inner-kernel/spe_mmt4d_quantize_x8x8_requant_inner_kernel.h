@@ -110,48 +110,8 @@ SPINE_FORCE_INLINE void _spe_mmt4d_quantize_s8s8s8_m16n8k8_exact_rq_hp_bias_clip
 }
 
 /* ============================================================================
- *  HP (FP16) bias_clip_inplaceadd kernel
+ *  HP (FP16) bias_clip_add kernel
  * ============================================================================ */
-
-SPINE_FORCE_INLINE void _spe_mmt4d_quantize_s8s8s8_m8n16k8_exact_rq_hp_bias_clip_inplaceadd(void *     lhs,
-                                                                                            void *     rhs,
-                                                                                            void *     out,
-                                                                                            void *     scale,
-                                                                                            void *     bias,
-                                                                                            int64_t    kc,
-                                                                                            int64_t    k,
-                                                                                            int64_t    valid_m,
-                                                                                            int64_t    valid_n,
-                                                                                            int64_t    out_stride,
-                                                                                            int32_t    rhs_zero_point,
-                                                                                            float      rhs_scale,
-                                                                                            int32_t    out_zero_point,
-                                                                                            float      out_scale,
-                                                                                            _spe_fp16_ max_f,
-                                                                                            _spe_fp16_ min_f) {
-    // clang-format off
-    __asm__ volatile(
-        MMT4D_QUANTIZE_M8N16K8_PREPROCESS_NOCOLSUM
-
-        MMT4D_QUANTIZE_M8N16K8_COMPUTE_S8
-
-        MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_HP_CLIP
-
-        MMT4D_QUANTIZE_M8N16K8_STORE_INPLACE_ADD
-        :
-        : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [ldc] "r"(k),
-          [nb] "r"(valid_n), [mr] "r"(valid_m),
-          [scale] "r"(scale), [bias] "r"(bias),
-          [fmax] "f"((_spe_fp16_) max_f), [fmin] "f"((_spe_fp16_) min_f),
-          [out_stride1] "r"(out_stride), [out] "r"(out),
-          [rhs_zp] "f"((_spe_fp16_)(rhs_zero_point)),
-          [rhs_scale] "f"((_spe_fp16_)(rhs_scale)),
-          [out_zp] "f"((_spe_fp16_)(out_zero_point)),
-          [out_scale] "f"((_spe_fp16_)(out_scale))
-        : "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6",
-          "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8");
-    // clang-format on
-}
 
 SPINE_FORCE_INLINE void _spe_mmt4d_quantize_s8s8s8_m8n16k8_exact_rq_hp_bias_clip_add(const void * lhs,
                                                                                      const void * rhs,
@@ -304,41 +264,6 @@ SPINE_FORCE_INLINE void _spe_mmt4d_quantize_s8s8s8_m8n16k8_exact_rq_colrow_bias_
           [out_stride1] "r"(out_stride), [out] "r"(out), [row_sum] "r"(rows_sum)
         : "cc", "t0", "t1", "t2", "t3", "t4",
           "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8");
-    // clang-format on
-}
-
-SPINE_FORCE_INLINE void _spe_mmt4d_quantize_s8s8s8_m8n16k8_exact_rq_colrow_bias_clip_inplaceadd(
-    const int8_t *  lhs,
-    const int8_t *  rhs,
-    int8_t *        out,
-    const int32_t * cols_sum,
-    const int32_t * rows_sum,
-    const float *   scale,
-    const float *   bias,
-    int64_t         kc,
-    int64_t         valid_m,
-    int64_t         valid_n,
-    int64_t         out_stride,
-    float           min_f,
-    float           max_f,
-    float           out_scale,
-    float           rhs_out_scale,
-    float           tail_zp) {
-    // clang-format off
-    __asm__ volatile(
-        MMT4D_QUANTIZE_M8N16K8_PREPROCESS_COLSUM
-        MMT4D_QUANTIZE_M8N16K8_COMPUTE_S8
-        MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32_INPLACE_ADD
-        MMT4D_QUANTIZE_M8N16K8_STORE_INT_S8
-        :
-        : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [nb] "r"(valid_n), [mr] "r"(valid_m),
-          [colsum] "r"(cols_sum), [row_sum] "r"(rows_sum), [scale] "r"(scale), [bias] "r"(bias),
-          [fmin] "f"(min_f), [fmax] "f"(max_f), [out_scale] "f"(out_scale), [rhs_out_scale] "f"(rhs_out_scale),
-          [tail_zp] "f"(tail_zp), [out_stride1] "r"(out_stride), [out] "r"(out)
-        : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8",
-          "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15",
-          "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29",
-          "v30", "v31");
     // clang-format on
 }
 

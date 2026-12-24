@@ -3,6 +3,7 @@
 
 #include "bench_backend_traits.h"
 #include "bench_util.h"
+#include "spe_kernel_cxx_v2.h"
 
 static const std::vector<std::string> scalar_mmt4d_arg_names_tcm = {
     "M", "N", "K", "MB", "NB", "KB", "AInTCM", "BInTCM"
@@ -57,10 +58,14 @@ void bench_mmt4d(benchmark::State & state) {
     std::array<int64_t, 2> out_stride = { mb * nc * nb * out_datawidth, nc * nb * out_datawidth };
 
     auto run = [&](void * plhs, void * prhs) {
+        using Lhs      = mlir::speir::ConstPackedPtr<_spe_fp16_, mlir::speir::Tile2D<16, 8>>;
+        using Rhs      = mlir::speir::ConstPackedPtr<_spe_fp16_, mlir::speir::Tile2D<32, 8>>;
+        using Out      = mlir::speir::PackedPtr<_spe_fp16_, mlir::speir::Tile2D<1, 1>>;
         auto core_info = Backend::GetCoreInfo();
-        auto self_func = mlir::speir::spekernel::get_spe_mmt4d_function(core_info.arch_info.value, typeid(_spe_fp16_),
-                                                                        typeid(_spe_fp16_), typeid(_spe_fp16_),
-                                                                        { mb, nb, kb }, false, epilogue_type);
+        auto self_func = (mb == 16 && nb == 32 && kb == 8) ?
+                             mlir::speir::spekernel::get_spe_mmt4d_function_v2<Lhs, Rhs, Out>(core_info.arch_info.value,
+                                                                                              epilogue_type) :
+                             mlir::speir::spekernel::spe_mmt4d_function_def{};
         if (!self_func) {
             state.SkipWithError("mmt4d_f16f16 function is not registered for this benchmark case");
             return;

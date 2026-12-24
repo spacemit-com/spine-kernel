@@ -7,46 +7,6 @@
 
 namespace mlir::speir::spekernel {
 
-namespace scalar {
-OP_DECL_MMT4D_V2(floating);
-OP_DECL_MMT4D_QUANTIZE_V2;
-OP_DECL_MMT4D_ADD_V2(floating);
-OP_DECL_MMT4D_ADD_QUANTIZE_V2;
-OP_DECL_PACK_V2;
-OP_DECL_PACK_SLIDE_V2;
-OP_DECL_IM2COL_PACK_2D_V2;
-}  // namespace scalar
-
-namespace rvv {
-OP_DECL_MMT4D_V2(transposed);
-OP_DECL_PACK_V2;
-OP_DECL_PACK_SLIDE_V2;
-OP_DECL_IM2COL_PACK_2D_V2;
-}  // namespace rvv
-
-namespace ime1 {
-OP_DECL_MMT4D_QUANTIZE_V2;
-OP_DECL_MMT4D_ADD_QUANTIZE_V2;
-}  // namespace ime1
-
-namespace ime2 {
-OP_DECL_MMT4D_V2(normal);
-OP_DECL_MMT4D_QUANTIZE_V2;
-OP_DECL_MMT4D_ADD_V2(normal);
-OP_DECL_MMT4D_ADD_QUANTIZE_V2;
-OP_DECL_PACK_V2;
-OP_DECL_PACK_SLIDE_V2;
-OP_DECL_IM2COL_PACK_2D_V2;
-}  // namespace ime2
-
-using scalar::spe_im2col_pack_2d_v2;
-using scalar::spe_mmt4d_add_quantize_v2;
-using scalar::spe_mmt4d_add_v2;
-using scalar::spe_mmt4d_quantize_v2;
-using scalar::spe_mmt4d_v2;
-using scalar::spe_pack_slide_v2;
-using scalar::spe_pack_v2;
-
 GET_OP_DECL_MMT4D_V2;
 GET_OP_DECL_MMT4D_QUANTIZE_V2;
 GET_OP_DECL_MMT4D_ADD_V2;
@@ -108,15 +68,7 @@ spe_im2col_pack_2d_function_def get_spe_im2col_pack_2d_function_v2(uint64_t marc
     return nullptr;
 }
 
-template <typename view_type> view_type memref_view(void * base, int64_t offset) {
-    return view_type::from_raw(offset == 0 ? base : static_cast<std::byte *>(base) + offset);
-}
-
-template <typename view_type> view_type memref_view(const void * base, int64_t offset) {
-    return view_type::from_raw(offset == 0 ? base : static_cast<const std::byte *>(base) + offset);
-}
-
-// The public callable keeps V1's signed byte offsets and pitches at the memref boundary.
+// The public callable keeps signed byte offsets and pitches at the memref boundary.
 template <typename lhs_type, typename rhs_type, typename out_type, auto kernel>
 inline void spe_mmt4d_entry_v2(MEMREF_ARGDEF_STRIDEN_CXX(lhs_type, lhs, 2),
                                MEMREF_ARGDEF_STRIDEN_CXX(rhs_type, rhs, 2),

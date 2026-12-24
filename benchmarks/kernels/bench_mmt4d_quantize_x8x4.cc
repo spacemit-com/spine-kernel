@@ -8,6 +8,7 @@
 
 #include "bench_backend_traits.h"
 #include "bench_util.h"
+#include "spe_kernel_cxx_v2.h"
 
 namespace {
 
@@ -79,8 +80,7 @@ template <typename Backend, A8WMode mode> void bench_mmt4d_quantize_a8wx(benchma
                 auto * rhs_tile = rhs.data() + ((ni / kNb) * kc + ki / kKb) * input_tile_size;
                 store_s4_paired_n(rhs_tile, ni % kNb, ki % kKb, weight);
             } else {
-                auto * rhs_row =
-                    rhs.data() + ((ni / kNb) * kc + ki / kKb) * input_tile_size + (ni % kNb) * kKb;
+                auto * rhs_row    = rhs.data() + ((ni / kNb) * kc + ki / kKb) * input_tile_size + (ni % kNb) * kKb;
                 rhs_row[ki % kKb] = weight;
             }
             weight_sum += weight;
@@ -144,9 +144,15 @@ template <typename Backend, A8WMode mode> void bench_mmt4d_quantize_a8wx(benchma
     const std::array<int64_t, 2> out_stride = { kMb * nc * kNb, nc * kNb };
 
     const auto core_info = Backend::GetCoreInfo();
-    const auto func      = mlir::speir::spekernel::get_spe_mmt4d_quantize_function(
-        core_info.arch_info.value, typeid(int8_t), uses_x8x4 ? typeid(int4x2_t) : typeid(int8_t), typeid(int8_t),
-        { kMb, kNb, kKb }, false, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
+    using Lhs            = mlir::speir::ConstPackedPtr<int8_t, mlir::speir::Tile2D<16, 16>>;
+    using Rhs =
+        std::conditional_t<uses_x8x4,
+                           mlir::speir::ConstPackedPtr<int4x2_t, mlir::speir::Tile2D<16, 16>, mlir::speir::RowMajor,
+                                                       alignof(int4x2_t), mlir::speir::Axis::R>,
+                           mlir::speir::ConstPackedPtr<int8_t, mlir::speir::Tile2D<32, 16>>>;
+    using Out       = mlir::speir::PackedPtr<int8_t, mlir::speir::Tile2D<1, 1>>;
+    const auto func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(
+        core_info.arch_info.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
     if (!func) {
         state.SkipWithError(uses_x8x4 ? "A8W4 mmt4d_quantize function is not registered" :
                                         "A8W8 mmt4d_quantize function is not registered");
@@ -154,14 +160,12 @@ template <typename Backend, A8WMode mode> void bench_mmt4d_quantize_a8wx(benchma
     }
 
     const auto invoke = [&]() {
-        func(lhs.data(), 0, lhs_stride, rhs.data(), 0, rhs_stride, out.data(), 0, out_stride, m, n, k, 0, 0,
-             &epilogue);
+        func(lhs.data(), 0, lhs_stride, rhs.data(), 0, rhs_stride, out.data(), 0, out_stride, m, n, k, 0, 0, &epilogue);
     };
 
     if constexpr (uses_x8x4) {
-        const auto scalar_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function(
-            ScalarBackend::GetCoreInfo().arch_info.value, typeid(int8_t), typeid(int4x2_t), typeid(int8_t),
-            { kMb, kNb, kKb }, false, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
+        const auto scalar_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(
+            ScalarBackend::GetCoreInfo().arch_info.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
         if (!scalar_func) {
             state.SkipWithError("scalar A8W4 mmt4d_quantize function is not registered");
             return;

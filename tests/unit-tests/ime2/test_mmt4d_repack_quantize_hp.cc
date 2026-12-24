@@ -6,8 +6,7 @@
  * @brief IME2 high-precision repack quantized MMT4D test suite.
  *
  * Tests the MMT4D repack with high-precision quantized epilogue for the IME2 accelerator. Covers
- * HP (high-precision) epilogue types including ADD_BIAS_MINMAXCLIP_REQUANT and
- * ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT, with int8 and float16 outputs.
+ * HP (high-precision) ADD_BIAS_MINMAXCLIP_REQUANT epilogue with int8 and float16 outputs.
  */
 
 #include "test_utils.h"
@@ -221,9 +220,9 @@ std::string ime2_generate_mmt4d_repack_quantize_hp_cases_name(
 /**
  * @brief Macro to register test suites with different configurations.
  *
- * Test coverage matrix (6 suites):
+ * Test coverage matrix (4 suites):
  * - Bias: b0 (no), b1 (yes)
- * - Epilogue types: REQUANT, INPLACE_ADD_REQUANT
+ * - Epilogue types: REQUANT
  * - Output types: int8_t, fp16
  */
 #define REGISTER_MMT4D_REPACK_QUANTIZE_HP_TEST(NAME, LHS_TYPE, RHS_TYPE, OUT_TYPE, KERNEL_BLOCK, EPILOGUE, BIAS_NULL) \
@@ -242,13 +241,6 @@ REGISTER_MMT4D_REPACK_QUANTIZE_HP_TEST(s8s8s8_m32n32k16_bias_clip_rq_b0,
                                        spe_kernel_block_m32n32k16,
                                        EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT,
                                        false);
-REGISTER_MMT4D_REPACK_QUANTIZE_HP_TEST(s8s8s8_m32n32k16_bias_clip_inplace_add_rq_b0,
-                                       int8_t,
-                                       int8_t,
-                                       int8_t,
-                                       spe_kernel_block_m32n32k16,
-                                       EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                                       false);
 REGISTER_MMT4D_REPACK_QUANTIZE_HP_TEST(s8s8f16_m32n32k16_bias_clip_rq_b0,
                                        int8_t,
                                        int8_t,
@@ -264,13 +256,6 @@ REGISTER_MMT4D_REPACK_QUANTIZE_HP_TEST(s8s8s8_m32n32k16_bias_clip_rq_b1,
                                        int8_t,
                                        spe_kernel_block_m32n32k16,
                                        EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT,
-                                       true);
-REGISTER_MMT4D_REPACK_QUANTIZE_HP_TEST(s8s8s8_m32n32k16_bias_clip_inplace_add_rq_b1,
-                                       int8_t,
-                                       int8_t,
-                                       int8_t,
-                                       spe_kernel_block_m32n32k16,
-                                       EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
                                        true);
 REGISTER_MMT4D_REPACK_QUANTIZE_HP_TEST(s8s8f16_m32n32k16_bias_clip_rq_b1,
                                        int8_t,

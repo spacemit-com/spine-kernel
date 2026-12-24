@@ -224,23 +224,6 @@
     "beqz        " _A0 ", L_finishInplaceAdd%=                      \n\t"    \
     "add         " PTR ", " PTR ", " STRIDE "                       \n\t"
 
-#define M8N16K8_F32_INPLACE_ADD_ROW(REG) M8N16K8_F32_RESIDUAL_ADD_ROW(REG, _A1, _OUT_STRIDE)
-
-#define MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32_INPLACE_ADD                   \
-    MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32                                   \
-    "vfmv.v.f    v16, %[tail_zp]                                    \n\t"    \
-    "mv          " _A0 ", " _MR "                                   \n\t"    \
-    "mv          " _A1 ", " _OUT "                                  \n\t"    \
-    M8N16K8_F32_INPLACE_ADD_ROW("v0")                                        \
-    M8N16K8_F32_INPLACE_ADD_ROW("v2")                                        \
-    M8N16K8_F32_INPLACE_ADD_ROW("v4")                                        \
-    M8N16K8_F32_INPLACE_ADD_ROW("v6")                                        \
-    M8N16K8_F32_INPLACE_ADD_ROW("v8")                                        \
-    M8N16K8_F32_INPLACE_ADD_ROW("v10")                                       \
-    M8N16K8_F32_INPLACE_ADD_ROW("v12")                                       \
-    M8N16K8_F32_INPLACE_ADD_ROW("v14")                                       \
-    "L_finishInplaceAdd%=:                                          \n\t"
-
 #define MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32_ADD                           \
     MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32                                   \
     "vfmv.v.f    v16, %[tail_zp]                                    \n\t"    \
@@ -2935,8 +2918,6 @@
   "vfncvt.x.f.w     v6, v12                                               \n\t"                  \
   "vfncvt.x.f.w     v7, v14                                               \n\t"
 
-#define M8N16K8_HP_InplaceADD_CODE M8N16K8_HP_RESIDUAL_ADD_CODE(_OUT, _OUT_STRIDE)
-
 #define M8N16K8_HP_ADD_CODE                                                                      \
   "ld               " _A3 ", %[out_rhs]                                   \n\t"                  \
   "ld               " _B0 ", %[out_rhs_stride]                            \n\t"                  \
@@ -3918,9 +3899,6 @@
 #define MMT4D_QUANTIZE_M8N16K8_STORE_INT_S8                 MMT4D_QUANTIZE_M8N16K8_INT_CLIP_CVT_SAVE_S8
 #define MMT4D_QUANTIZE_M8N16K8_STORE_INT_U8                 MMT4D_QUANTIZE_M8N16K8_INT_CLIP_CVT_SAVE_U8
 #define MMT4D_QUANTIZE_M8N16K8_STORE_E32                    M8N16K8_SAVE_E32_CODE
-#define MMT4D_QUANTIZE_M8N16K8_STORE_INPLACE_ADD                                                 \
-  M8N16K8_HP_InplaceADD_CODE                                                                     \
-    M8N16K8_SAVE_E8_CODE
 #define MMT4D_QUANTIZE_M8N16K8_STORE_ADD                                                         \
   M8N16K8_HP_ADD_CODE                                                                            \
     M8N16K8_SAVE_E8_CODE

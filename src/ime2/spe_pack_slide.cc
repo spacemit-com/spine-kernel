@@ -6,26 +6,27 @@
 #include "spe_pack_slide_specialized.h"
 #include <cstring>
 
-namespace mlir::speir::spekernel::ime2 {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::ime2;
 
 template <>
-void spe_pack_slide<sizeof(int8_t), sizeof(int8_t), 8, 8, false, false>(  //
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                             //
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                            //
-    STATIC_RANGE_ARGS(in_size, 2),                                        //
-    STATIC_RANGE_ARGS(out_size, 4),                                       //
-    STATIC_RANGE_ARGS(in_slide, 2),                                       //
+void ime2_pack_slide<sizeof(int8_t), sizeof(int8_t), 8, 8, false, false>(  //
+    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                              //
+    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                             //
+    STATIC_RANGE_ARGS(in_size, 2),                                         //
+    STATIC_RANGE_ARGS(out_size, 4),                                        //
+    STATIC_RANGE_ARGS(in_slide, 2),                                        //
     void * pad_raw) {
     rvv::pack_slide_x8<8>(in, in_offset, in_stride, out, out_offset, out_stride, in_size, out_size, in_slide, pad_raw);
 }
 
 template <>
-void spe_pack_slide<sizeof(int8_t), sizeof(int8_t), 16, 16, false, false>(  //
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                               //
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                              //
-    STATIC_RANGE_ARGS(in_size, 2),                                          //
-    STATIC_RANGE_ARGS(out_size, 4),                                         //
-    STATIC_RANGE_ARGS(in_slide, 2),                                         //
+void ime2_pack_slide<sizeof(int8_t), sizeof(int8_t), 16, 16, false, false>(  //
+    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                                //
+    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                               //
+    STATIC_RANGE_ARGS(in_size, 2),                                           //
+    STATIC_RANGE_ARGS(out_size, 4),                                          //
+    STATIC_RANGE_ARGS(in_slide, 2),                                          //
     void * pad_raw) {
     if (out_size[0] <= 0 || out_size[1] <= 0) {
         return;
@@ -80,25 +81,29 @@ void spe_pack_slide<sizeof(int8_t), sizeof(int8_t), 16, 16, false, false>(  //
     const int64_t pack_out_offset    = out_offset + out_stride_0;
     const std::array<int64_t, 2>   pack_in_size{ remaining_in_size0, in_size1 };
     const std::array<int64_t, 4> & pack_out_size{ out_size[0] - 1, out_size[1], out_size[2], out_size[3] };
-    mlir::speir::spekernel::ime2::spe_pack<1L, 1L, 16, 16, false, false>(
+    mlir::speir::spekernel::detail::ime2_pack<1L, 1L, 16, 16, false, false>(
         in, pack_in_offset, in_stride, out, pack_out_offset, out_stride, pack_in_size, pack_out_size, pad_raw);
 }
 
 template <>
-void spe_pack_slide<sizeof(int8_t), sizeof(int8_t), 8, 16, false, false>(  //
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                              //
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                             //
-    STATIC_RANGE_ARGS(in_size, 2),                                         //
-    STATIC_RANGE_ARGS(out_size, 4),                                        //
-    STATIC_RANGE_ARGS(in_slide, 2),                                        //
+void ime2_pack_slide<sizeof(int8_t), sizeof(int8_t), 8, 16, false, false>(  //
+    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                               //
+    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                              //
+    STATIC_RANGE_ARGS(in_size, 2),                                          //
+    STATIC_RANGE_ARGS(out_size, 4),                                         //
+    STATIC_RANGE_ARGS(in_slide, 2),                                         //
     void * pad_raw) {
     constexpr int64_t mb = 8, nb = 16, tile_bytes = mb * nb;
     if (out_size[0] <= 0 || out_size[1] <= 0) {
         return;
     }
     if (in_stride[1] != 1 || out_stride[1] != tile_bytes || in_slide[0] < 0 || in_slide[0] >= mb || in_slide[1] != 0) {
-        scalar::spe_pack_slide<1, 1, mb, nb, false, false>(in, in_offset, in_stride, out, out_offset, out_stride,
-                                                           in_size, out_size, in_slide, pad_raw);
+        scalar::spe_pack_slide_v2(ConstPackedPtr<std::array<std::byte, 1>, Tile2D<1, 1>>(
+                                      reinterpret_cast<const std::array<std::byte, 1> *>(byte_offset(in, in_offset))),
+                                  in_stride,
+                                  PackedPtr<std::array<std::byte, 1>, Tile2D<mb, nb>>(
+                                      reinterpret_cast<std::array<std::byte, 1> *>(byte_offset(out, out_offset))),
+                                  out_stride, in_size, { out_size[0], out_size[1] }, in_slide, pad_raw);
         return;
     }
     const int8_t  pad     = *static_cast<const int8_t *>(pad_raw);
@@ -122,12 +127,12 @@ void spe_pack_slide<sizeof(int8_t), sizeof(int8_t), 8, 16, false, false>(  //
 }
 
 template <>
-void spe_pack_slide<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 16, 8, false, false>(  //
-    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),                                  //
-    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, out, 2),                                 //
-    STATIC_RANGE_ARGS(in_size, 2),                                                 //
-    STATIC_RANGE_ARGS(out_size, 4),                                                //
-    STATIC_RANGE_ARGS(in_slide, 2),                                                //
+void ime2_pack_slide<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 16, 8, false, false>(  //
+    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),                                   //
+    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, out, 2),                                  //
+    STATIC_RANGE_ARGS(in_size, 2),                                                  //
+    STATIC_RANGE_ARGS(out_size, 4),                                                 //
+    STATIC_RANGE_ARGS(in_slide, 2),                                                 //
     void * pad_raw) {
     if (out_size[0] <= 0 || out_size[1] <= 0) {
         return;
@@ -176,40 +181,8 @@ void spe_pack_slide<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 16, 8, false, false>
     const int64_t pack_out_offset    = out_offset + out_stride_0;
     const std::array<int64_t, 2>   pack_in_size{ remaining_in_size0, in_size1 };
     const std::array<int64_t, 4> & pack_out_size{ out_size[0] - 1, out_size[1], out_size[2], out_size[3] };
-    mlir::speir::spekernel::ime2::spe_pack<2L, 2L, 16, 8, false, false>(
+    mlir::speir::spekernel::detail::ime2_pack<2L, 2L, 16, 8, false, false>(
         in, pack_in_offset, in_stride, out, pack_out_offset, out_stride, pack_in_size, pack_out_size, &pad_val);
 }
 
-spe_pack_slide_function_def get_spe_pack_slide_function(const uint64_t march,
-                                                        const size_t   in_element_bytes,
-                                                        const size_t   out_element_bytes,
-                                                        const size_t   mb,
-                                                        const size_t   nb,
-                                                        const bool     perm_inner,
-                                                        const bool     perm_outer) {
-    SpineArchInfoDef arch_info;
-    arch_info.value = march;
-    if (arch_info.fields.core_ext_info.fields.ime & SPE_ARCH_IME2) {
-        static const std::vector<std::tuple<size_t, size_t, size_t, size_t, bool, bool, spe_pack_slide_function_def>>
-            func_table = {
-                {
-                 // 1UL
-                    { 1UL, 1UL, 8, 8, false, false, spe_pack_slide<1UL, 1UL, 8, 8, false, false> },
-                 { 1UL, 1UL, 16, 16, false, false, spe_pack_slide<1UL, 1UL, 16, 16, false, false> },
-                 { 1UL, 1UL, 8, 16, false, false, spe_pack_slide<1UL, 1UL, 8, 16, false, false> },
-                 // 2UL
-                    { 2UL, 2UL, 16, 8, false, false, spe_pack_slide<2UL, 2UL, 16, 8, false, false> },
-
-                 }
-        };
-        for (const auto & [in_element_bytes_def, out_element_bytes_def, mb_def, nb_def, perm_inner_def, perm_outer_def,
-                           func] : func_table) {
-            if (in_element_bytes == in_element_bytes_def && out_element_bytes == out_element_bytes_def &&
-                mb == mb_def && nb == nb_def && perm_inner == perm_inner_def && perm_outer == perm_outer_def) {
-                return func;
-            }
-        }
-    }
-    return nullptr;
-}
-}  // namespace mlir::speir::spekernel::ime2
+}  // namespace mlir::speir::spekernel::detail

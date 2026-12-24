@@ -95,8 +95,8 @@ auto spe_im2col_pack_2d_v2(in_type in,
             return;
         }
     }
-    ime2::spe_im2col_pack_2d<sizeof(typename in_type::elem_t), sizeof(typename out_type::elem_t), out_type::tile_r,
-                             out_type::tile_c, kernel_h, kernel_w, stride_h, stride_w, dilation_h, dilation_w>(
+    detail::ime2_im2col_pack_2d<sizeof(typename in_type::elem_t), sizeof(typename out_type::elem_t), out_type::tile_r,
+                                out_type::tile_c, kernel_h, kernel_w, stride_h, stride_w, dilation_h, dilation_w>(
         const_cast<typename in_type::raw_elem_t *>(in.data()), 0, in_stride, out.data(), 0, out_stride, in_size.data(),
         out_size.data(), pad_left, pad_right, pad_top, pad_bottom, start, count, pad);
 }

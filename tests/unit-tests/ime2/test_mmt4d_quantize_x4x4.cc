@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
+#include "spe_kernel_cxx_v2.h"
 #include "test_utils.h"
 
 namespace mlir::speir::spekernel::test {
@@ -126,12 +127,22 @@ void run_x4_case(int64_t k, bool lhs_unsigned, bool use_cols_sum, bool use_rows_
     const std::array<int64_t, 2> rhs_stride = { kc * kRhsTileBytes, kRhsTileBytes };
     const std::array<int64_t, 2> out_stride = { kMb * out_row_bytes, out_row_bytes };
 
-    const auto & lhs_type = lhs_unsigned ? typeid(uint4x2_t) : typeid(int4x2_t);
-    const auto & out_type = lhs_unsigned ? typeid(uint4x2_t) : typeid(int4x2_t);
-    auto ime2_func   = get_spe_mmt4d_quantize_function(ime2_core_info().arch_info.value, lhs_type, typeid(int4x2_t),
-                                                       out_type, { kMb, kNb, kKb }, false, kEpilogue);
-    auto scalar_func = get_spe_mmt4d_quantize_function(SpineCoreInfo().arch_info.value, lhs_type, typeid(int4x2_t),
-                                                       out_type, { kMb, kNb, kKb }, false, kEpilogue);
+    auto ime2_func   = lhs_unsigned ? get_spe_mmt4d_quantize_function_v2<ConstPackedPtr<uint4x2_t, Tile2D<16, 16>>,
+                                                                         ConstPackedPtr<int4x2_t, Tile2D<16, 16>>,
+                                                                         PackedPtr<uint4x2_t, Tile2D<1, 1>>>(
+                                        ime2_core_info().arch_info.value, kEpilogue) :
+                                      get_spe_mmt4d_quantize_function_v2<ConstPackedPtr<int4x2_t, Tile2D<16, 16>>,
+                                                                         ConstPackedPtr<int4x2_t, Tile2D<16, 16>>,
+                                                                         PackedPtr<int4x2_t, Tile2D<1, 1>>>(
+                                        ime2_core_info().arch_info.value, kEpilogue);
+    auto scalar_func = lhs_unsigned ? get_spe_mmt4d_quantize_function_v2<ConstPackedPtr<uint4x2_t, Tile2D<16, 16>>,
+                                                                         ConstPackedPtr<int4x2_t, Tile2D<16, 16>>,
+                                                                         PackedPtr<uint4x2_t, Tile2D<1, 1>>>(
+                                          SpineCoreInfo().arch_info.value, kEpilogue) :
+                                      get_spe_mmt4d_quantize_function_v2<ConstPackedPtr<int4x2_t, Tile2D<16, 16>>,
+                                                                         ConstPackedPtr<int4x2_t, Tile2D<16, 16>>,
+                                                                         PackedPtr<int4x2_t, Tile2D<1, 1>>>(
+                                          SpineCoreInfo().arch_info.value, kEpilogue);
     ASSERT_TRUE(ime2_func);
     ASSERT_TRUE(scalar_func);
 

@@ -10,6 +10,7 @@
  * scalar reference.
  */
 
+#include "spe_kernel_cxx_v2.h"
 #include "test_utils.h"
 
 namespace mlir::speir::spekernel {
@@ -63,11 +64,14 @@ class RvvPackTest : public ::testing::TestWithParam<std::tuple<int64_t, int64_t>
         auto core_info_scalar                                      = SpineCoreInfo();
         core_info_scalar.arch_info.fields.core_ext_info.fields.rvv = 0;
 
+        using Tile  = std::conditional_t<Perm_inner, Tile2D_T<MB, NB>, Tile2D<MB, NB>>;
+        using Outer = std::conditional_t<Perm_outer, ColMajor, RowMajor>;
+        using Src   = ConstPackedPtr<in_type, Tile2D<1, 1>>;
+        using Out   = PackedPtr<out_type, Tile, Outer>;
         std::vector<out_type> pad_tensor_values((in_size_1 + NB - 1) / NB * NB, pad_value);
-        auto                  self_func = mlir::speir::spekernel::get_spe_pack_function(
-            core_info_rvv.arch_info.value, in_element_bytes, out_element_bytes, MB, NB, Perm_inner, Perm_outer);
-        auto ref_func = mlir::speir::spekernel::get_spe_pack_function(
-            core_info_scalar.arch_info.value, in_element_bytes, out_element_bytes, MB, NB, Perm_inner, Perm_outer);
+        auto self_func = mlir::speir::spekernel::get_spe_pack_function_v2<Src, Out>(core_info_rvv.arch_info.value);
+        auto ref_func  = mlir::speir::spekernel::get_spe_pack_function_v2<Src, Out>(core_info_scalar.arch_info.value);
+        ASSERT_TRUE(self_func && ref_func);
 
         self_func(input_tensor_values.data(), (int64_t) 0, in_stride_array, output_tensor_values.data(), (int64_t) 0,
                   out_stride_array, in_size_array, out_size_array, pad_tensor_values.data());

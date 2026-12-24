@@ -66,4 +66,172 @@ template <> struct spe_quantized_block<32, 32, 32> {
     using type = spe_kernel_block_m32n32k32;
 };
 
+namespace detail {
+
+template <typename lhs_type,
+          typename rhs_type,
+          typename out_type,
+          typename kernel_block,
+          bool   blockwise_output,
+          size_t epilogue_type>
+void scalar_mmt4d_quantize(void *                         lhs,
+                           int64_t                        lhs_offset,
+                           const std::array<int64_t, 2> & lhs_stride,
+                           void *                         rhs,
+                           int64_t                        rhs_offset,
+                           const std::array<int64_t, 2> & rhs_stride,
+                           void *                         out,
+                           int64_t                        out_offset,
+                           const std::array<int64_t, 2> & out_stride,
+                           int64_t                        m,
+                           int64_t                        n,
+                           int64_t                        k,
+                           int64_t                        m_start,
+                           int64_t                        n_start,
+                           void *                         epilogue);
+
+template <typename lhs_type,
+          typename rhs_type,
+          typename out_type,
+          typename kernel_block,
+          bool   blockwise_output,
+          size_t epilogue_type>
+void ime1_mmt4d_quantize(void *                         lhs,
+                         int64_t                        lhs_offset,
+                         const std::array<int64_t, 2> & lhs_stride,
+                         void *                         rhs,
+                         int64_t                        rhs_offset,
+                         const std::array<int64_t, 2> & rhs_stride,
+                         void *                         out,
+                         int64_t                        out_offset,
+                         const std::array<int64_t, 2> & out_stride,
+                         int64_t                        m,
+                         int64_t                        n,
+                         int64_t                        k,
+                         int64_t                        m_start,
+                         int64_t                        n_start,
+                         void *                         epilogue);
+
+template <typename lhs_type,
+          typename rhs_type,
+          typename out_type,
+          typename kernel_block,
+          bool   blockwise_output,
+          size_t epilogue_type>
+void ime2_mmt4d_quantize(void *                         lhs,
+                         int64_t                        lhs_offset,
+                         const std::array<int64_t, 2> & lhs_stride,
+                         void *                         rhs,
+                         int64_t                        rhs_offset,
+                         const std::array<int64_t, 2> & rhs_stride,
+                         void *                         out,
+                         int64_t                        out_offset,
+                         const std::array<int64_t, 2> & out_stride,
+                         int64_t                        m,
+                         int64_t                        n,
+                         int64_t                        k,
+                         int64_t                        m_start,
+                         int64_t                        n_start,
+                         void *                         epilogue);
+
+template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, bool perm_inner, bool perm_outer>
+void rvv_pack(void *                         in,
+              int64_t                        in_offset,
+              const std::array<int64_t, 2> & in_stride,
+              void *                         out,
+              int64_t                        out_offset,
+              const std::array<int64_t, 2> & out_stride,
+              const std::array<int64_t, 2> & in_size,
+              const std::array<int64_t, 4> & out_size,
+              void *                         pad_raw);
+
+template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, bool perm_inner, bool perm_outer>
+void ime2_pack(void *                         in,
+               int64_t                        in_offset,
+               const std::array<int64_t, 2> & in_stride,
+               void *                         out,
+               int64_t                        out_offset,
+               const std::array<int64_t, 2> & out_stride,
+               const std::array<int64_t, 2> & in_size,
+               const std::array<int64_t, 4> & out_size,
+               void *                         pad_raw);
+
+template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, bool perm_inner, bool perm_outer>
+void rvv_pack_slide(void *                         in,
+                    int64_t                        in_offset,
+                    const std::array<int64_t, 2> & in_stride,
+                    void *                         out,
+                    int64_t                        out_offset,
+                    const std::array<int64_t, 2> & out_stride,
+                    const std::array<int64_t, 2> & in_size,
+                    const std::array<int64_t, 4> & out_size,
+                    const std::array<int64_t, 2> & in_slide,
+                    void *                         pad_raw);
+
+template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, bool perm_inner, bool perm_outer>
+void ime2_pack_slide(void *                         in,
+                     int64_t                        in_offset,
+                     const std::array<int64_t, 2> & in_stride,
+                     void *                         out,
+                     int64_t                        out_offset,
+                     const std::array<int64_t, 2> & out_stride,
+                     const std::array<int64_t, 2> & in_size,
+                     const std::array<int64_t, 4> & out_size,
+                     const std::array<int64_t, 2> & in_slide,
+                     void *                         pad_raw);
+
+template <size_t in_element_bytes,
+          size_t out_element_bytes,
+          size_t mb,
+          size_t kb,
+          size_t kernel_h,
+          size_t kernel_w,
+          size_t stride_h,
+          size_t stride_w,
+          size_t dilation_h,
+          size_t dilation_w>
+void rvv_im2col_pack_2d(void *                         in,
+                        int64_t                        in_offset,
+                        const std::array<int64_t, 2> & in_stride,
+                        void *                         out,
+                        int64_t                        out_offset,
+                        const std::array<int64_t, 2> & out_stride,
+                        const int64_t *                input_shape,
+                        const int64_t *                output_shape,
+                        int64_t                        pad_left,
+                        int64_t                        pad_right,
+                        int64_t                        pad_top,
+                        int64_t                        pad_bottom,
+                        int64_t                        output_start,
+                        int64_t                        output_count,
+                        void *                         pad_raw);
+
+template <size_t in_element_bytes,
+          size_t out_element_bytes,
+          size_t mb,
+          size_t kb,
+          size_t kernel_h,
+          size_t kernel_w,
+          size_t stride_h,
+          size_t stride_w,
+          size_t dilation_h,
+          size_t dilation_w>
+void ime2_im2col_pack_2d(void *                         in,
+                         int64_t                        in_offset,
+                         const std::array<int64_t, 2> & in_stride,
+                         void *                         out,
+                         int64_t                        out_offset,
+                         const std::array<int64_t, 2> & out_stride,
+                         const int64_t *                input_shape,
+                         const int64_t *                output_shape,
+                         int64_t                        pad_left,
+                         int64_t                        pad_right,
+                         int64_t                        pad_top,
+                         int64_t                        pad_bottom,
+                         int64_t                        output_start,
+                         int64_t                        output_count,
+                         void *                         pad_raw);
+
+}  // namespace detail
+
 }  // namespace mlir::speir::spekernel

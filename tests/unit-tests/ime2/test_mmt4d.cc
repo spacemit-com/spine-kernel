@@ -11,6 +11,7 @@
  * IME2 output against scalar reference.
  */
 
+#include "spe_kernel_cxx_v2.h"
 #include "test_utils.h"
 
 namespace mlir::speir::spekernel {
@@ -119,14 +120,17 @@ class Ime2Mmt4dTest : public ::testing::TestWithParam<std::tuple<int64_t, int64_
 
         // Skip test if VLENB doesn't match
         if (__riscv_vlenb() == vlenb) {
+            using Lhs = ConstPackedPtr<lhs_type, Tile2D<kernel_block::mb, kernel_block::kb>>;
+            using Rhs = ConstPackedPtr<rhs_type, Tile2D<kernel_block::nb, kernel_block::kb>>;
+            using Out =
+                std::conditional_t<blockwise_output, PackedPtr<out_type, Tile2D<kernel_block::mb, kernel_block::nb>>,
+                                   PackedPtr<out_type, Tile2D<1, 1>>>;
             // Get kernel functions
-            auto self_func = mlir::speir::spekernel::get_spe_mmt4d_function(
-                core_info_ime2.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb },
-                blockwise_output, epilogue_type);
+            auto self_func = mlir::speir::spekernel::get_spe_mmt4d_function_v2<Lhs, Rhs, Out>(
+                core_info_ime2.arch_info.value, epilogue_type);
 
-            auto ref_func = mlir::speir::spekernel::get_spe_mmt4d_function(
-                core_info_scalar.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb },
-                blockwise_output, epilogue_type);
+            auto ref_func = mlir::speir::spekernel::get_spe_mmt4d_function_v2<Lhs, Rhs, Out>(
+                core_info_scalar.arch_info.value, epilogue_type);
 
             ASSERT_NE(self_func, nullptr);
             ASSERT_NE(ref_func, nullptr);
@@ -211,11 +215,11 @@ std::string ime2_generate_mmt4d_cases_name(
 /**
  * @brief Macro to register test suites with different configurations.
  *
- * Test coverage matrix (14 suites - 7 epilogue types x 2 bias modes):
+ * Test coverage matrix (12 suites - 6 epilogue types x 2 bias modes):
  * - Bias: b0 (no), b1 (yes)
  * - Epilogue types: ADD_BIAS_MINMAXCLIP, ADD_BIAS_PRELU_MINMAXCLIP,
  *                   ADD_BIAS_LEAKYRELU_MINMAXCLIP, HP_ADD_BIAS_MINMAXCLIP, NONE,
- *                   ADD_BIAS_MINMAXCLIP_INPLACE_ADD, MULSCALAR
+ *                   MULSCALAR
  * - VLENB: 128
  * - Data type: f16f16f16
  */
@@ -226,13 +230,8 @@ std::string ime2_generate_mmt4d_cases_name(
     INSTANTIATE_TEST_SUITE_P(SPINETEST, Ime2Mmt4d_##NAME, ::testing::ValuesIn(ime2_generate_mmt4d_cases()),         \
                              ime2_generate_mmt4d_cases_name);
 
-#define REGISTER_MMT4D_F16_TEST(NAME, EPILOGUE, HAS_BIAS)                                                           \
-    REGISTER_MMT4D_TEST(NAME,                                                                                       \
-                        128,                                                                                        \
-                        _spe_fp16_, _spe_fp16_, _spe_fp16_,                                                         \
-                        spe_kernel_block_m16n32k8,                                                                  \
-                        false,                                                                                      \
-                        EPILOGUE,                                                                                   \
+#define REGISTER_MMT4D_F16_TEST(NAME, EPILOGUE, HAS_BIAS)                                                          \
+    REGISTER_MMT4D_TEST(NAME, 128, _spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, false, EPILOGUE, \
                         HAS_BIAS)
 
 // b0: No bias
@@ -241,7 +240,6 @@ REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_bias_prelu_clip_b0, EPILOGUE_TYPE_ADD
 REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_bias_leakyrelu_clip_b0, EPILOGUE_TYPE_ADD_BIAS_LEAKYRELU_MINMAXCLIP, false);
 REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_hp_bias_clip_b0, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP, false);
 REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_none_b0, EPILOGUE_TYPE_NONE, false);
-REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_bias_clip_inplace_add_b0, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD, false);
 REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_mulscalar_b0, EPILOGUE_TYPE_MULSCALAR, false);
 
 // b1: With bias
@@ -250,7 +248,6 @@ REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_bias_prelu_clip_b1, EPILOGUE_TYPE_ADD
 REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_bias_leakyrelu_clip_b1, EPILOGUE_TYPE_ADD_BIAS_LEAKYRELU_MINMAXCLIP, true);
 REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_hp_bias_clip_b1, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP, true);
 REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_none_b1, EPILOGUE_TYPE_NONE, true);
-REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_bias_clip_inplace_add_b1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD, true);
 REGISTER_MMT4D_F16_TEST(f16f16f16_m16n32k8_mulscalar_b1, EPILOGUE_TYPE_MULSCALAR, true);
 
 }  // namespace test

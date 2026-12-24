@@ -6,7 +6,9 @@
 
 #include "spe_mmt4d_quantize_x4x4_hp_inner_kernel.h"
 
-namespace mlir::speir::spekernel::ime2 {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::ime2;
+
 namespace {
 
 constexpr int64_t x4_accumulator_index(int64_t m, int64_t n) {
@@ -26,23 +28,20 @@ void store_x4(int8_t * row, int64_t n, int32_t value) {
 }  // namespace
 
 template <>
-void spe_mmt4d_quantize<
-    int4x2_t,
-    int4x2_t,
-    int4x2_t,
-    spe_kernel_block_m32n32k32,
-    false,
-    EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT> (
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, lhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, out, 2),
-    int64_t m,
-    int64_t n,
-    int64_t k,
-    int64_t m_start,
-    int64_t n_start,
-    void *  epilogue) {
-        
+void ime2_mmt4d_quantize<int4x2_t,
+                         int4x2_t,
+                         int4x2_t,
+                         spe_kernel_block_m32n32k32,
+                         false,
+                         EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT>(MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, lhs, 2),
+                                                                       MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
+                                                                       MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, out, 2),
+                                                                       int64_t m,
+                                                                       int64_t n,
+                                                                       int64_t k,
+                                                                       int64_t m_start,
+                                                                       int64_t n_start,
+                                                                       void *  epilogue) {
     constexpr int64_t mb = 32;
     constexpr int64_t nb = 32;
     constexpr int64_t kb = 32;
@@ -131,23 +130,20 @@ void spe_mmt4d_quantize<
 }
 
 template <>
-void spe_mmt4d_quantize<
-    uint4x2_t,
-    int4x2_t,
-    uint4x2_t,
-    spe_kernel_block_m32n32k32,
-    false,
-    EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT> (
-    MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, lhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, out, 2),
-    int64_t m,
-    int64_t n,
-    int64_t k,
-    int64_t m_start,
-    int64_t n_start,
-    void *  epilogue) {
-
+void ime2_mmt4d_quantize<uint4x2_t,
+                         int4x2_t,
+                         uint4x2_t,
+                         spe_kernel_block_m32n32k32,
+                         false,
+                         EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT>(MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, lhs, 2),
+                                                                       MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
+                                                                       MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, out, 2),
+                                                                       int64_t m,
+                                                                       int64_t n,
+                                                                       int64_t k,
+                                                                       int64_t m_start,
+                                                                       int64_t n_start,
+                                                                       void *  epilogue) {
     constexpr int64_t mb = 32;
     constexpr int64_t nb = 32;
     constexpr int64_t kb = 32;
@@ -197,13 +193,13 @@ void spe_mmt4d_quantize<
 
     alignas(128) _spe_fp16_ accumulator[mb * nb];
     for (int64_t mi = 0; mi < m; mi += mb, lhs_ptr += lhs_stride[0], out_ptr += out_stride[0]) {
-        const int64_t mr = std::min<int64_t>(m - mi, mb);
-        auto *  temp_rhs = rhs_ptr;
+        const int64_t mr       = std::min<int64_t>(m - mi, mb);
+        auto *        temp_rhs = rhs_ptr;
 
         for (int64_t ni = 0, nc = 0; ni < n; ni += nb, ++nc, temp_rhs += rhs_stride[0]) {
             const int64_t nr         = std::min<int64_t>(n - ni, nb);
-            auto * temp_scale = group_scale + nc * scale_n_stride;
-            auto * temp_bias =
+            auto *        temp_scale = group_scale + nc * scale_n_stride;
+            auto *        temp_bias =
                 bias ? reinterpret_cast<_spe_fp16_ *>(bias + nc * epilogue_params->parameters.AddBias.bias_stride_0) :
                               nullptr;
 
@@ -235,4 +231,4 @@ void spe_mmt4d_quantize<
         }
     }
 }
-}  // namespace mlir::speir::spekernel::ime2
+}  // namespace mlir::speir::spekernel::detail

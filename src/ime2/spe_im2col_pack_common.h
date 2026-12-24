@@ -11,30 +11,28 @@
 
 namespace mlir::speir::spekernel::ime2 {
 
-template <
-    typename element_type,
-    size_t   mb,
-    size_t   kb,
-    size_t   kernel_h,
-    size_t   kernel_w,
-    size_t   stride_h,
-    size_t   stride_w,
-    size_t   dilation_h,
-    size_t   dilation_w >
-SPINE_FORCE_INLINE void _spe_im2col_pack_2d_padded_fallback(
-    const int8_t *                 input_ptr,
-    int8_t *                       output_ptr,
-    const std::array<int64_t, 2> & in_stride,
-    const std::array<int64_t, 2> & out_stride,
-    const int64_t *                input_shape,
-    const int64_t *                output_shape,
-    int64_t                        pad_left,
-    int64_t                        pad_right,
-    int64_t                        pad_top,
-    int64_t                        pad_bottom,
-    int64_t                        output_start,
-    int64_t                        output_count,
-    const void *                   padding_value_raw) {
+template <typename element_type,
+          size_t mb,
+          size_t kb,
+          size_t kernel_h,
+          size_t kernel_w,
+          size_t stride_h,
+          size_t stride_w,
+          size_t dilation_h,
+          size_t dilation_w>
+SPINE_FORCE_INLINE void _spe_im2col_pack_2d_padded_fallback(const int8_t *                 input_ptr,
+                                                            int8_t *                       output_ptr,
+                                                            const std::array<int64_t, 2> & in_stride,
+                                                            const std::array<int64_t, 2> & out_stride,
+                                                            const int64_t *                input_shape,
+                                                            const int64_t *                output_shape,
+                                                            int64_t                        pad_left,
+                                                            int64_t                        pad_right,
+                                                            int64_t                        pad_top,
+                                                            int64_t                        pad_bottom,
+                                                            int64_t                        output_start,
+                                                            int64_t                        output_count,
+                                                            const void *                   padding_value_raw) {
     const auto padding_value = reinterpret_cast<const element_type *>(padding_value_raw)[0];
 
     const int64_t in_h               = input_shape[0];
@@ -114,25 +112,22 @@ SPINE_FORCE_INLINE void _spe_im2col_pack_2d_padded_fallback(
     }
 }
 
-template <
-    typename element_type, 
-    size_t kb>
-SPINE_FORCE_INLINE void _spe_im2col_pack_2d_3x3_s2x2_d1x1_mb16_kb(
-    void *                         in,
-    int64_t                        in_offset,
-    const std::array<int64_t, 2> & in_stride,
-    void *                         out,
-    int64_t                        out_offset,
-    const std::array<int64_t, 2> & out_stride,
-    const int64_t *                input_shape,
-    const int64_t *                output_shape,
-    int64_t                        pad_left,
-    int64_t                        pad_right,
-    int64_t                        pad_top,
-    int64_t                        pad_bottom,
-    int64_t                        output_start,
-    int64_t                        output_count,
-    void *                         padding_value_raw) {
+template <typename element_type, size_t kb>
+SPINE_FORCE_INLINE void _spe_im2col_pack_2d_3x3_s2x2_d1x1_mb16_kb(void *                         in,
+                                                                  int64_t                        in_offset,
+                                                                  const std::array<int64_t, 2> & in_stride,
+                                                                  void *                         out,
+                                                                  int64_t                        out_offset,
+                                                                  const std::array<int64_t, 2> & out_stride,
+                                                                  const int64_t *                input_shape,
+                                                                  const int64_t *                output_shape,
+                                                                  int64_t                        pad_left,
+                                                                  int64_t                        pad_right,
+                                                                  int64_t                        pad_top,
+                                                                  int64_t                        pad_bottom,
+                                                                  int64_t                        output_start,
+                                                                  int64_t                        output_count,
+                                                                  void *                         padding_value_raw) {
     static_assert(kb == 16 || kb == 8);
     static_assert(std::is_same_v<element_type, int8_t> || std::is_same_v<element_type, _spe_fp16_>);
 
@@ -208,24 +203,5 @@ SPINE_FORCE_INLINE void _spe_im2col_pack_2d_3x3_s2x2_d1x1_mb16_kb(
         }
     }
 }
-
-template <>
-void spe_im2col_pack_2d<
-    sizeof(_spe_fp16_), sizeof(_spe_fp16_),
-    16, 8,
-    3, 3,
-    2, 2,
-    1, 1>(
-    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, out, 2),
-    const int64_t * input_shape,
-    const int64_t * output_shape,
-    int64_t         pad_left,
-    int64_t         pad_right,
-    int64_t         pad_top,
-    int64_t         pad_bottom,
-    int64_t         output_start,
-    int64_t         output_count,
-    void *          pad_raw);
 
 }  // namespace mlir::speir::spekernel::ime2

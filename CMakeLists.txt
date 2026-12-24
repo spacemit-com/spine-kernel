@@ -138,5 +138,6 @@ install(
         ${SPINE_KERNEL_ROOT_DIR}/inc/spe_kernel_func_types.h
         ${SPINE_KERNEL_ROOT_DIR}/inc/spe_kernel_func_types_v2.h
         ${SPINE_KERNEL_ROOT_DIR}/inc/spe_kernel_op_types.h
+        ${SPINE_KERNEL_ROOT_DIR}/inc/spe_kernel_decl.h
         ${SPINE_KERNEL_ROOT_DIR}/inc/spe_kernel.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

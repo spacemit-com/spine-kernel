@@ -68,21 +68,27 @@ TEST(SpePackContract, ByteTilesHonorUnalignedMemrefOffsets) {
 
 #if !defined(SPINE_KERNEL_PACK_TEST_SCALAR)
 TEST(SpePackContract, RuntimeFactorySelectsPublicRvvAtBothVectorLengths) {
+    using namespace mlir::speir;
     using namespace mlir::speir::spekernel;
-    using Function = decltype(&rvv::spe_pack<2, 2, 8, 8, false, false>);
+    using Src2 = ConstPackedPtr<std::array<std::byte, 2>, Tile2D<1, 1>>;
+    using Dst2 = PackedPtr<std::array<std::byte, 2>, Tile2D<8, 8>>;
+    using Src4 = ConstPackedPtr<std::array<std::byte, 4>, Tile2D<1, 1>>;
+    using Dst4 = PackedPtr<std::array<std::byte, 4>, Tile2D<8, 8>>;
+    using Fn2  = decltype(&spe_pack_entry_v2<Src2, Dst2, rvv::spe_pack_v2<Src2, Dst2>>);
+    using Fn4  = decltype(&spe_pack_entry_v2<Src4, Dst4, rvv::spe_pack_v2<Src4, Dst4>>);
     for (int vector_bytes : { 32, 128 }) {
         SpineArchInfoDef arch{};
         arch.fields.vector_info              = vector_bytes;
         arch.fields.core_ext_info.fields.rvv = 1;
-        for (int bytes : { 2, 4 }) {
-            SCOPED_TRACE(::testing::Message() << "vector bytes=" << vector_bytes << " element bytes=" << bytes);
-            const auto   function = get_spe_pack_function(arch.value, bytes, bytes, 8, 8, false, false);
-            const auto * pointer  = function.target<Function>();
-            ASSERT_NE(pointer, nullptr);
-            const Function expected =
-                bytes == 2 ? &rvv::spe_pack<2, 2, 8, 8, false, false> : &rvv::spe_pack<4, 4, 8, 8, false, false>;
-            EXPECT_EQ(*pointer, expected);
-        }
+        SCOPED_TRACE(::testing::Message() << "vector bytes=" << vector_bytes);
+        const auto   fn2  = get_spe_pack_function_v2<Src2, Dst2>(arch.value);
+        const auto * ptr2 = fn2.target<Fn2>();
+        ASSERT_NE(ptr2, nullptr);
+        EXPECT_EQ(*ptr2, (&spe_pack_entry_v2<Src2, Dst2, rvv::spe_pack_v2<Src2, Dst2>>) );
+        const auto   fn4  = get_spe_pack_function_v2<Src4, Dst4>(arch.value);
+        const auto * ptr4 = fn4.target<Fn4>();
+        ASSERT_NE(ptr4, nullptr);
+        EXPECT_EQ(*ptr4, (&spe_pack_entry_v2<Src4, Dst4, rvv::spe_pack_v2<Src4, Dst4>>) );
     }
 }
 #endif
@@ -113,10 +119,13 @@ template <typename T> void CheckPackByteContract() {
                     }
                 }
             }
-            tested::spe_pack<sizeof(T), sizeof(T), MB, KB, false, false>(
-                input.data(), IN_OFFSET * BYTES, { ROW * BYTES, inner_stride * BYTES }, output.data(),
-                OUT_OFFSET * BYTES, { OUTER_STRIDE * BYTES, BLOCK_STRIDE * BYTES }, { rows, K }, { MC, KC, MB, KB },
-                const_cast<T *>(&pad));
+            using Elem = std::array<std::byte, sizeof(T)>;
+            using Src  = mlir::speir::ConstPackedPtr<Elem, mlir::speir::Tile2D<1, 1>>;
+            using Dst  = mlir::speir::PackedPtr<Elem, mlir::speir::Tile2D<MB, KB>>;
+            tested::spe_pack_v2<Src, Dst>(
+                Src(reinterpret_cast<const Elem *>(input.data() + IN_OFFSET)), { ROW * BYTES, inner_stride * BYTES },
+                Dst(reinterpret_cast<Elem *>(output.data() + OUT_OFFSET)),
+                { OUTER_STRIDE * BYTES, BLOCK_STRIDE * BYTES }, { rows, K }, { MC, KC }, const_cast<T *>(&pad));
             EXPECT_EQ(output, expected);
             EXPECT_EQ(input, before);
         }
@@ -196,12 +205,16 @@ template <class Bits> void CheckGuardedPack(int64_t m, int64_t n, int64_t elemen
     const std::array<int64_t, 2> output_stride{ OUTER_PITCH * B, BLOCK_PITCH * B };
     const std::array<int64_t, 2> size{ m, n };
     const std::array<int64_t, 4> capacity{ MC, KC, MB, KB };
-    mlir::speir::spekernel::scalar::spe_pack<B, B, MB, KB, false, false>(input_base, IN_OFFSET * B, source_stride,
-                                                                         expected.data(), OUT_OFFSET * B, output_stride,
-                                                                         size, capacity, const_cast<Bits *>(&pad));
-    tested::spe_pack<B, B, MB, KB, false, false>(input_base, IN_OFFSET * B, source_stride, output.data(),
-                                                 OUT_OFFSET * B, output_stride, size, capacity,
-                                                 const_cast<Bits *>(&pad));
+    using Elem           = std::array<std::byte, B>;
+    using Src            = mlir::speir::ConstPackedPtr<Elem, mlir::speir::Tile2D<1, 1>>;
+    using Dst            = mlir::speir::PackedPtr<Elem, mlir::speir::Tile2D<MB, KB>>;
+    const auto * src_ptr = reinterpret_cast<const Elem *>(static_cast<const std::byte *>(input_base) + IN_OFFSET * B);
+    mlir::speir::spekernel::scalar::spe_pack_v2<Src, Dst>(Src(src_ptr), source_stride,
+                                                          Dst(reinterpret_cast<Elem *>(expected.data() + OUT_OFFSET)),
+                                                          output_stride, size, { MC, KC }, const_cast<Bits *>(&pad));
+    tested::spe_pack_v2<Src, Dst>(Src(src_ptr), source_stride,
+                                  Dst(reinterpret_cast<Elem *>(output.data() + OUT_OFFSET)), output_stride, size,
+                                  { MC, KC }, const_cast<Bits *>(&pad));
     EXPECT_EQ(output, expected) << "m=" << m << " n=" << n << " byte width=" << B << " K pitch=" << element_pitch;
 }
 

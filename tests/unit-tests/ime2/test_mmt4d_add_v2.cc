@@ -22,7 +22,7 @@ SpineArchInfoDef MakeIme2Arch() {
     return arch;
 }
 
-TEST(Ime2Mmt4dAddV2, FactoryRejectsInplaceAddFlagAndEmptyExtentsNoOp) {
+TEST(Ime2Mmt4dAddV2, FactoryRejectsUnsupportedEpilogueAndEmptyExtentsNoOp) {
     using FpLhs  = ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>;
     using FpRhs  = ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>;
     using FpOut  = PackedPtr<_spe_fp16_, Tile2D<1, 1>>;
@@ -32,46 +32,44 @@ TEST(Ime2Mmt4dAddV2, FactoryRejectsInplaceAddFlagAndEmptyExtentsNoOp) {
     using QOut   = PackedPtr<int8_t, Tile2D<1, 1>>;
 
     const auto arch = MakeIme2Arch();
-    EXPECT_EQ(
-        (get_spe_mmt4d_add_function_v2<FpLhs, FpRhs, FpOut>(arch.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD)),
-        nullptr);
-    EXPECT_EQ((get_spe_mmt4d_add_function_v2<FpLhs, FpRhs, FpOut>(0, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD)),
-              nullptr);
-    EXPECT_EQ((get_spe_mmt4d_add_quantize_function_v2<Q16Lhs, QRhs, QOut>(
-                  arch.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT)),
-              nullptr);
-    EXPECT_EQ((get_spe_mmt4d_add_quantize_function_v2<Q32Lhs, QRhs, QOut>(
-                  arch.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT)),
-              nullptr);
+    EXPECT_EQ((get_spe_mmt4d_add_function_v2<FpLhs, FpRhs, FpOut>(arch.value, EPILOGUE_TYPE_NONE)), nullptr);
+    EXPECT_EQ((get_spe_mmt4d_add_function_v2<FpLhs, FpRhs, FpOut>(0, EPILOGUE_TYPE_NONE)), nullptr);
+    EXPECT_EQ((get_spe_mmt4d_add_quantize_function_v2<Q16Lhs, QRhs, QOut>(arch.value, EPILOGUE_TYPE_NONE)), nullptr);
+    EXPECT_EQ((get_spe_mmt4d_add_quantize_function_v2<Q32Lhs, QRhs, QOut>(arch.value, EPILOGUE_TYPE_NONE)), nullptr);
 
     auto fp_fn = get_spe_mmt4d_add_function_v2<FpLhs, FpRhs, FpOut>(arch.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP);
-    auto q_fn  = get_spe_mmt4d_add_quantize_function_v2<Q16Lhs, QRhs, QOut>(arch.value,
-                                                                            EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
+    auto fp_hp_fn =
+        get_spe_mmt4d_add_function_v2<FpLhs, FpRhs, FpOut>(arch.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP);
+    auto q_fn = get_spe_mmt4d_add_quantize_function_v2<Q16Lhs, QRhs, QOut>(arch.value,
+                                                                           EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
     ASSERT_TRUE(fp_fn);
+    ASSERT_TRUE(fp_hp_fn);
     ASSERT_TRUE(q_fn);
     fp_fn(nullptr, 0, { 0, 0 }, nullptr, 0, { 0, 0 }, nullptr, 0, { 0, 0 }, nullptr, 0, { 0, 0 }, 0, 32, 8, 0, 0,
           nullptr);
+    fp_hp_fn(nullptr, 0, { 0, 0 }, nullptr, 0, { 0, 0 }, nullptr, 0, { 0, 0 }, nullptr, 0, { 0, 0 }, 0, 32, 8, 0, 0,
+             nullptr);
     q_fn(nullptr, 0, { 0, 0 }, nullptr, 0, { 0, 0 }, nullptr, 0, { 0, 0 }, nullptr, 0, { 0, 0 }, 16, 0, 16, 0, 0,
          nullptr);
 }
 
-TEST(Ime2Mmt4dAddV2, Fp16OutOfPlaceAndInplace) {
+template <size_t epilogue_type> void VerifyIme2Fp16Add() {
     constexpr int64_t mb = 16, nb = 32, kb = 8;
-    using Lhs = ConstPackedPtr<_spe_fp16_, Tile2D<mb, kb>>;
-    using Rhs = ConstPackedPtr<_spe_fp16_, Tile2D<nb, kb>>;
-    using Out = PackedPtr<_spe_fp16_, Tile2D<1, 1>>;
+    constexpr bool    hp = epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP;
+    using Lhs            = ConstPackedPtr<_spe_fp16_, Tile2D<mb, kb>>;
+    using Rhs            = ConstPackedPtr<_spe_fp16_, Tile2D<nb, kb>>;
+    using Out            = PackedPtr<_spe_fp16_, Tile2D<1, 1>>;
 
     const auto arch_ime2 = MakeIme2Arch();
-    auto ime2_fn   = get_spe_mmt4d_add_function_v2<Lhs, Rhs, Out>(arch_ime2.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP);
-    auto scalar_fn = get_spe_mmt4d_add_function_v2<Lhs, Rhs, Out>(0, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP);
+    auto       ime2_fn   = get_spe_mmt4d_add_function_v2<Lhs, Rhs, Out>(arch_ime2.value, epilogue_type);
+    auto       scalar_fn = get_spe_mmt4d_add_function_v2<Lhs, Rhs, Out>(0, epilogue_type);
     ASSERT_TRUE(ime2_fn);
     ASSERT_TRUE(scalar_fn);
 
 #if defined(__riscv_vector)
     using Ime2Entry =
-        decltype(&spe_mmt4d_add_entry_v2<Lhs, Rhs, Out,
-                                         ime2::spe_mmt4d_add_v2<Lhs, Rhs, Out, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP>>);
-    ASSERT_NE(ime2_fn.target<Ime2Entry>(), nullptr);
+        decltype(&spe_mmt4d_add_entry_v2<Lhs, Rhs, Out, ime2::spe_mmt4d_add_v2<Lhs, Rhs, Out, epilogue_type>>);
+    ASSERT_NE(ime2_fn.template target<Ime2Entry>(), nullptr);
     if (__riscv_vlenb() != 128) {
         GTEST_SKIP() << "IME2 requires vlenb=128, got " << __riscv_vlenb();
     }
@@ -90,7 +88,7 @@ TEST(Ime2Mmt4dAddV2, Fp16OutOfPlaceAndInplace) {
                 const int64_t lhs_offset     = 16;
                 const int64_t rhs_offset     = 32;
                 const int64_t res_offset     = 8;
-                const int64_t out_offset     = 10;
+                const int64_t out_offset     = inplace ? res_offset : 10;
                 const int64_t lhs_row_stride = kc * mb * kb * sizeof(_spe_fp16_) + 32;
                 const int64_t rhs_row_stride = kc * nb * kb * sizeof(_spe_fp16_) + 32;
                 const int64_t res_row_pitch  = (n + 7) * sizeof(_spe_fp16_);
@@ -100,32 +98,44 @@ TEST(Ime2Mmt4dAddV2, Fp16OutOfPlaceAndInplace) {
 
                 std::vector<uint8_t> lhs(lhs_offset + mc * lhs_row_stride, 0);
                 std::vector<uint8_t> rhs(rhs_offset + nc * rhs_row_stride, 0);
+                std::vector<float>   lhs_f(m * k, 0.f);
+                std::vector<float>   rhs_f(n * k, 0.f);
                 for (int64_t i = 0; i < m; ++i) {
                     for (int64_t t = 0; t < k; ++t) {
+                        const _spe_fp16_ v = static_cast<_spe_fp16_>(0.25f * ((i * 3 + t * 5) % 9 - 4));
+                        lhs_f[i * k + t]   = static_cast<float>(v);
                         auto * p = reinterpret_cast<_spe_fp16_ *>(lhs.data() + lhs_offset + (i / mb) * lhs_row_stride +
                                                                   (t / kb) * mb * kb * sizeof(_spe_fp16_));
-                        p[(i % mb) * kb + (t % kb)] = static_cast<_spe_fp16_>(0.125f * ((i * 3 + t * 5) % 9 - 4));
+                        p[(i % mb) * kb + (t % kb)] = v;
                     }
                 }
                 for (int64_t j = 0; j < n; ++j) {
                     for (int64_t t = 0; t < k; ++t) {
+                        const _spe_fp16_ v = static_cast<_spe_fp16_>(0.25f * ((j * 7 + t * 3) % 9 - 4));
+                        rhs_f[j * k + t]   = static_cast<float>(v);
                         auto * p = reinterpret_cast<_spe_fp16_ *>(rhs.data() + rhs_offset + (j / nb) * rhs_row_stride +
                                                                   (t / kb) * nb * kb * sizeof(_spe_fp16_));
-                        p[(j % nb) * kb + (t % kb)] = static_cast<_spe_fp16_>(0.125f * ((j * 7 + t * 3) % 9 - 4));
+                        p[(j % nb) * kb + (t % kb)] = v;
                     }
                 }
 
+                using BiasT                   = std::conditional_t<hp, _spe_fp16_, float>;
                 const int64_t      bias_pitch = nb + 4;
-                std::vector<float> bias((nc + 1) * bias_pitch, 0.f);
+                std::vector<BiasT> bias((nc + 1) * bias_pitch, static_cast<BiasT>(0.f));
                 for (int64_t j = 0; j < n; ++j) {
-                    bias[(1 + j / nb) * bias_pitch + (j % nb)] = 0.25f * static_cast<float>((j % 7) - 3);
+                    bias[(1 + j / nb) * bias_pitch + (j % nb)] =
+                        static_cast<BiasT>(0.5f * static_cast<float>((j % 7) - 3));
                 }
 
-                spe_epilogue_params_t<float> ep{};
+                // Tight clip bounds [-1.0, 1.5] with residual in [-2.5, 2.5] exercise Clip-before-Add:
+                // clipped dot+bias is in [-1.0, 1.5], and adding residual pushes outputs outside [-1.0, 1.5].
+                const float                  clip_lo = -1.0f;
+                const float                  clip_hi = 1.5f;
+                spe_epilogue_params_t<BiasT> ep{};
                 ep.parameters.AddBias.bias           = with_bias ? bias.data() : nullptr;
-                ep.parameters.AddBias.bias_stride_0  = bias_pitch * sizeof(float);
-                ep.parameters.MinMaxClip.f_min_value = -2.5f;
-                ep.parameters.MinMaxClip.f_max_value = 3.5f;
+                ep.parameters.AddBias.bias_stride_0  = bias_pitch * static_cast<int64_t>(sizeof(BiasT));
+                ep.parameters.MinMaxClip.f_min_value = clip_lo;
+                ep.parameters.MinMaxClip.f_max_value = clip_hi;
 
                 const _spe_fp16_     kGuard = static_cast<_spe_fp16_>(-7.5f);
                 std::vector<uint8_t> residual(res_offset + mc * res_blk_stride + 32, 0);
@@ -141,7 +151,7 @@ TEST(Ime2Mmt4dAddV2, Fp16OutOfPlaceAndInplace) {
                 fill_guard(out_scalar);
                 for (int64_t i = 0; i < m; ++i) {
                     for (int64_t j = 0; j < n; ++j) {
-                        const _spe_fp16_ v = static_cast<_spe_fp16_>(0.25f * ((i * 5 - j * 3) % 13 - 6));
+                        const _spe_fp16_ v = static_cast<_spe_fp16_>(0.5f * ((i * 5 - j * 3) % 11 - 5));
                         auto *           p = reinterpret_cast<_spe_fp16_ *>(residual.data() + res_offset +
                                                                             (i / mb) * res_blk_stride + (i % mb) * res_row_pitch);
                         p[j]               = v;
@@ -178,13 +188,60 @@ TEST(Ime2Mmt4dAddV2, Fp16OutOfPlaceAndInplace) {
                     _spe_fp16_ a{}, b{};
                     std::memcpy(&a, out_ime2.data() + p, sizeof(_spe_fp16_));
                     std::memcpy(&b, out_scalar.data() + p, sizeof(_spe_fp16_));
-                    EXPECT_NEAR(static_cast<float>(a), static_cast<float>(b), 1e-2f)
-                        << "m=" << m << " n=" << n << " k=" << k << " byte=" << p << " inplace=" << inplace
-                        << " bias=" << with_bias;
+                    EXPECT_NEAR(static_cast<float>(a), static_cast<float>(b), hp ? 2e-2f : 1e-2f)
+                        << "hp=" << hp << " m=" << m << " n=" << n << " k=" << k << " byte=" << p
+                        << " inplace=" << inplace << " bias=" << with_bias;
+                }
+                // Independent direct reference confirming Clip-before-Add semantics.
+                for (int64_t i = 0; i < m; ++i) {
+                    for (int64_t j = 0; j < n; ++j) {
+                        float dot = 0.f;
+                        for (int64_t t = 0; t < k; ++t) {
+                            dot += lhs_f[i * k + t] * rhs_f[j * k + t];
+                        }
+                        _spe_fp16_ pre_clip{};
+                        if constexpr (hp) {
+                            pre_clip = static_cast<_spe_fp16_>(dot);
+                            if (with_bias) {
+                                pre_clip = static_cast<_spe_fp16_>(
+                                    static_cast<float>(pre_clip) +
+                                    static_cast<float>(bias[(1 + j / nb) * bias_pitch + (j % nb)]));
+                            }
+                        } else {
+                            if (with_bias) {
+                                dot += static_cast<float>(bias[(1 + j / nb) * bias_pitch + (j % nb)]);
+                            }
+                            pre_clip = static_cast<_spe_fp16_>(dot);
+                        }
+                        const _spe_fp16_ clipped =
+                            static_cast<_spe_fp16_>(std::clamp(static_cast<float>(pre_clip), clip_lo, clip_hi));
+                        _spe_fp16_ res_val{};
+                        std::memcpy(&res_val,
+                                    residual_snapshot.data() + res_offset + (i / mb) * res_blk_stride +
+                                        (i % mb) * res_row_pitch + j * sizeof(_spe_fp16_),
+                                    sizeof(_spe_fp16_));
+                        const float expected = static_cast<float>(
+                            static_cast<_spe_fp16_>(static_cast<float>(clipped) + static_cast<float>(res_val)));
+                        _spe_fp16_ got{};
+                        std::memcpy(&got,
+                                    out_ime2.data() + out_offset + (i / mb) * out_blk_stride +
+                                        (i % mb) * out_row_pitch + j * sizeof(_spe_fp16_),
+                                    sizeof(_spe_fp16_));
+                        EXPECT_NEAR(static_cast<float>(got), expected, hp ? 2e-2f : 1e-2f)
+                            << "direct ref mismatch hp=" << hp << " i=" << i << " j=" << j;
+                    }
                 }
             }
         }
     }
+}
+
+TEST(Ime2Mmt4dAddV2, Fp16OutOfPlaceAndInplace) {
+    VerifyIme2Fp16Add<EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP>();
+}
+
+TEST(Ime2Mmt4dAddV2, Fp16HpOutOfPlaceAndInplace) {
+    VerifyIme2Fp16Add<EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP>();
 }
 
 template <int64_t mb, int64_t nb, int64_t kb, size_t epilogue_type>
@@ -219,7 +276,7 @@ void VerifyIme2AddQuantize(bool                                        inplace,
         const int64_t lhs_offset     = 16;
         const int64_t rhs_offset     = 32;
         const int64_t res_offset     = 7;
-        const int64_t out_offset     = 11;
+        const int64_t out_offset     = inplace ? res_offset : 11;
         const int64_t lhs_row_stride = kc * mb * kb + 32;
         const int64_t rhs_row_stride = kc * nb * kb + 32;
         const int64_t res_row_pitch  = n + 11;
