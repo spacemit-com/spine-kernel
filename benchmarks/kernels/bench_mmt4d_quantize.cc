@@ -3,6 +3,7 @@
 
 #include "bench_backend_traits.h"
 #include "bench_util.h"
+#include "spe_kernel_cxx_v2.h"
 
 static const std::vector<std::string> scalar_mmt4d_quantize_arg_names_tcm = { "M",  "N",  "K",      "MB",
                                                                               "NB", "KB", "AInTCM", "BInTCM" };
@@ -73,9 +74,24 @@ void bench_mmt4d_quantize_s8s8s8(benchmark::State & state) {
 
     auto run = [&](void * plhs, void * prhs) {
         auto core_info = Backend::GetCoreInfo();
-        auto self_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function(
-            core_info.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb }, false,
-            epilogue_type);
+        using Out      = mlir::speir::PackedPtr<out_type, mlir::speir::Tile2D<1, 1>>;
+        mlir::speir::spekernel::spe_mmt4d_quantize_function_def self_func;
+        if (mb == 8 && nb == 16 && kb == 8) {
+            self_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<
+                mlir::speir::ConstPackedPtr<lhs_type, mlir::speir::Tile2D<8, 8>>,
+                mlir::speir::ConstPackedPtr<rhs_type, mlir::speir::Tile2D<16, 8>>, Out>(core_info.arch_info.value,
+                                                                                        epilogue_type);
+        } else if (mb == 16 && nb == 32 && kb == 16) {
+            self_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<
+                mlir::speir::ConstPackedPtr<lhs_type, mlir::speir::Tile2D<16, 16>>,
+                mlir::speir::ConstPackedPtr<rhs_type, mlir::speir::Tile2D<32, 16>>, Out>(core_info.arch_info.value,
+                                                                                         epilogue_type);
+        } else if (mb == 32 && nb == 32 && kb == 16) {
+            self_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<
+                mlir::speir::ConstPackedPtr<lhs_type, mlir::speir::Tile2D<32, 16>>,
+                mlir::speir::ConstPackedPtr<rhs_type, mlir::speir::Tile2D<32, 16>>, Out>(core_info.arch_info.value,
+                                                                                         epilogue_type);
+        }
         if (!self_func) {
             state.SkipWithError("mmt4d_quantize function is not registered for this benchmark case");
             return;
@@ -152,14 +168,6 @@ BENCHMARK_TEMPLATE(bench_mmt4d_quantize_s8s8s8,
                    int8_t,
                    int8_t,
                    int8_t,
-                   EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT)
-    ->Apply(bench_mmt4d_quantize_cases1)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_mmt4d_quantize_s8s8s8,
-                   ScalarBackend,
-                   int8_t,
-                   int8_t,
-                   int8_t,
                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
     ->Apply(bench_mmt4d_quantize_cases2)
     ->UseRealTime();
@@ -186,14 +194,6 @@ BENCHMARK_TEMPLATE(bench_mmt4d_quantize_s8s8s8,
                    int8_t,
                    int8_t,
                    int8_t,
-                   EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT)
-    ->Apply(bench_mmt4d_quantize_cases1)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_mmt4d_quantize_s8s8s8,
-                   Ime1Backend,
-                   int8_t,
-                   int8_t,
-                   int8_t,
                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
     ->Apply(bench_mmt4d_quantize_cases2)
     ->UseRealTime();
@@ -213,14 +213,6 @@ BENCHMARK_TEMPLATE(bench_mmt4d_quantize_s8s8s8,
                    int8_t,
                    int8_t,
                    EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT)
-    ->Apply(bench_mmt4d_quantize_cases3)
-    ->UseRealTime();
-BENCHMARK_TEMPLATE(bench_mmt4d_quantize_s8s8s8,
-                   Ime2Backend,
-                   int8_t,
-                   int8_t,
-                   int8_t,
-                   EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT)
     ->Apply(bench_mmt4d_quantize_cases3)
     ->UseRealTime();
 BENCHMARK_TEMPLATE(bench_mmt4d_quantize_s8s8s8,

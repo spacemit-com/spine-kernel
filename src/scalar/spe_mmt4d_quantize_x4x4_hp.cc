@@ -6,7 +6,9 @@
 
 #include "spe_kernel_helper.h"
 
-namespace mlir::speir::spekernel::scalar {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::scalar;
+
 namespace {
 
 static_assert(sizeof(int4x2_t) == 1, "packed x4 MMT4D requires one-byte int4x2_t storage");
@@ -39,22 +41,20 @@ void store_x4(int8_t * row, int64_t index, int32_t value) {
 }  // namespace
 
 template <>
-void spe_mmt4d_quantize<
-    int4x2_t,
-    int4x2_t,
-    int4x2_t,
-    spe_kernel_block_m32n32k32,
-    false,
-    EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT> (
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, lhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, out, 2),
-    int64_t m,
-    int64_t n,
-    int64_t k,
-    int64_t m_start,
-    int64_t n_start,
-    void *  epilogue) {
+void scalar_mmt4d_quantize<int4x2_t,
+                           int4x2_t,
+                           int4x2_t,
+                           spe_kernel_block_m32n32k32,
+                           false,
+                           EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT>(MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, lhs, 2),
+                                                                         MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
+                                                                         MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, out, 2),
+                                                                         int64_t m,
+                                                                         int64_t n,
+                                                                         int64_t k,
+                                                                         int64_t m_start,
+                                                                         int64_t n_start,
+                                                                         void *  epilogue) {
     constexpr int64_t mb                = 32;
     constexpr int64_t nb                = 32;
     constexpr int64_t kb                = 32;
@@ -136,22 +136,20 @@ void spe_mmt4d_quantize<
 }
 
 template <>
-void spe_mmt4d_quantize<
-    uint4x2_t,
-    int4x2_t,
-    uint4x2_t,
-    spe_kernel_block_m32n32k32,
-    false,
-    EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT> (
-    MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, lhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, out, 2),
-    int64_t m,
-    int64_t n,
-    int64_t k,
-    int64_t m_start,
-    int64_t n_start,
-    void *  epilogue) {
+void scalar_mmt4d_quantize<uint4x2_t,
+                           int4x2_t,
+                           uint4x2_t,
+                           spe_kernel_block_m32n32k32,
+                           false,
+                           EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT>(MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, lhs, 2),
+                                                                         MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
+                                                                         MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, out, 2),
+                                                                         int64_t m,
+                                                                         int64_t n,
+                                                                         int64_t k,
+                                                                         int64_t m_start,
+                                                                         int64_t n_start,
+                                                                         void *  epilogue) {
     constexpr int64_t mb                = 32;
     constexpr int64_t nb                = 32;
     constexpr int64_t kb                = 32;
@@ -231,4 +229,4 @@ void spe_mmt4d_quantize<
         }
     }
 }
-}  // namespace mlir::speir::spekernel::scalar
+}  // namespace mlir::speir::spekernel::detail

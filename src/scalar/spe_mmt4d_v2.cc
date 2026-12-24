@@ -32,7 +32,6 @@ auto spe_mmt4d_v2(lhs_type lhs,
     const auto *   params    = static_cast<const spe_epilogue_params_t<float> *>(epilogue);
     constexpr bool half_bias = has_epilogue_flag<epilogue_type, spe_epilogue_type::HP_ADD_BIAS>();
     constexpr bool add_bias  = half_bias || has_epilogue_flag<epilogue_type, spe_epilogue_type::ADD_BIAS>();
-    constexpr bool inplace   = has_epilogue_flag<epilogue_type, spe_epilogue_type::InplaceADD>();
     constexpr bool prelu     = has_epilogue_flag<epilogue_type, spe_epilogue_type::PReLU>();
     constexpr bool leaky     = has_epilogue_flag<epilogue_type, spe_epilogue_type::LeakyRelu>();
     constexpr bool clip      = has_epilogue_flag<epilogue_type, spe_epilogue_type::MinMaxClip>();
@@ -78,9 +77,6 @@ auto spe_mmt4d_v2(lhs_type lhs,
                     if (bias) {
                         value += half_bias ? static_cast<float>(static_cast<const _spe_fp16_ *>(bias)[j]) :
                                              static_cast<const float *>(bias)[j];
-                    }
-                    if (inplace) {
-                        value += static_cast<float>(row[j]);
                     }
                     if (prelu && !(value > 0.f)) {
                         value *= params ? params->parameters.PReLU.alpha : 0.f;
@@ -186,16 +182,6 @@ spe_mmt4d_function_def get_spe_mmt4d_function_v2(uint64_t /*march*/, std::type_i
               scalar::spe_mmt4d_v2<
                   ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
                   PackedPtr<_spe_fp16_, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS>> },
-        { typeid(std::tuple<
-              ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
-              PackedPtr<_spe_fp16_, Tile2D<1, 1>>>),
-          EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD,
-          &spe_mmt4d_entry_v2<
-              ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
-              PackedPtr<_spe_fp16_, Tile2D<1, 1>>,
-              scalar::spe_mmt4d_v2<
-                  ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
-                  PackedPtr<_spe_fp16_, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD>> },
         { typeid(std::tuple<
               ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
               PackedPtr<_spe_fp16_, Tile2D<1, 1>>>),

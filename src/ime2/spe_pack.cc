@@ -3,14 +3,15 @@
 
 #include "spe_pack_inner_kernel.h"
 
-namespace mlir::speir::spekernel::ime2 {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::ime2;
 
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 16, false, false>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
-                                                                    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
-                                                                    STATIC_RANGE_ARGS(in_size, 2),
-                                                                    STATIC_RANGE_ARGS(out_size, 4),
-                                                                    void * pad_raw) {
+void ime2_pack<sizeof(int8_t), sizeof(int8_t), 16, 16, false, false>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
+                                                                     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
+                                                                     STATIC_RANGE_ARGS(in_size, 2),
+                                                                     STATIC_RANGE_ARGS(out_size, 4),
+                                                                     void * pad_raw) {
     auto pad_val = reinterpret_cast<int8_t *>(pad_raw)[0];
 
     int64_t in_size0  = in_size[0];
@@ -60,11 +61,11 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 16, false, false>(MEMREF_ARGDE
 }
 
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 16, true, true>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
-                                                                  MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
-                                                                  STATIC_RANGE_ARGS(in_size, 2),
-                                                                  STATIC_RANGE_ARGS(out_size, 4),
-                                                                  void * pad_raw) {
+void ime2_pack<sizeof(int8_t), sizeof(int8_t), 16, 16, true, true>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
+                                                                   MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
+                                                                   STATIC_RANGE_ARGS(in_size, 2),
+                                                                   STATIC_RANGE_ARGS(out_size, 4),
+                                                                   void * pad_raw) {
     auto pad_val = reinterpret_cast<int8_t *>(pad_raw)[0];
 
     // po1/pi1 packs [M, N] into [nc, mc, nb, mb].
@@ -78,11 +79,11 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 16, true, true>(MEMREF_ARGDEF_
 }
 
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 32, true, true>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
-                                                                  MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
-                                                                  STATIC_RANGE_ARGS(in_size, 2),
-                                                                  STATIC_RANGE_ARGS(out_size, 4),
-                                                                  void * pad_raw) {
+void ime2_pack<sizeof(int8_t), sizeof(int8_t), 16, 32, true, true>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
+                                                                   MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
+                                                                   STATIC_RANGE_ARGS(in_size, 2),
+                                                                   STATIC_RANGE_ARGS(out_size, 4),
+                                                                   void * pad_raw) {
     auto pad_val = reinterpret_cast<int8_t *>(pad_raw)[0];
 
     // po1/pi1 packs [M, N] into [nc, mc, nb, mb].
@@ -97,11 +98,11 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 32, true, true>(MEMREF_ARGDEF_
 
 //<int4, int4, 32, 32> = <int8, int8, 32, 16>
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 32, 16, false, false>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
-                                                                    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
-                                                                    STATIC_RANGE_ARGS(in_size, 2),
-                                                                    STATIC_RANGE_ARGS(out_size, 4),
-                                                                    void * pad_raw) {
+void ime2_pack<sizeof(int8_t), sizeof(int8_t), 32, 16, false, false>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
+                                                                     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
+                                                                     STATIC_RANGE_ARGS(in_size, 2),
+                                                                     STATIC_RANGE_ARGS(out_size, 4),
+                                                                     void * pad_raw) {
     auto pad_val = reinterpret_cast<int8_t *>(pad_raw)[0];
 
     int64_t in_size0  = in_size[0];
@@ -152,11 +153,11 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 32, 16, false, false>(MEMREF_ARGDE
 }
 
 template <>
-void spe_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 8, 16, true, true>(MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),
-                                                                         MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, out, 2),
-                                                                         STATIC_RANGE_ARGS(in_size, 2),
-                                                                         STATIC_RANGE_ARGS(out_size, 4),
-                                                                         void * pad_raw) {
+void ime2_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 8, 16, true, true>(MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),
+                                                                          MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, out, 2),
+                                                                          STATIC_RANGE_ARGS(in_size, 2),
+                                                                          STATIC_RANGE_ARGS(out_size, 4),
+                                                                          void * pad_raw) {
     auto pad_val = reinterpret_cast<int16_t *>(pad_raw)[0];
 
     // po1/pi1 packs [M, N] into [nc, mc, nb, mb].
@@ -170,11 +171,11 @@ void spe_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 8, 16, true, true>(MEMREF_
 }
 
 template <>
-void spe_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 8, 32, true, true>(MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),
-                                                                         MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, out, 2),
-                                                                         STATIC_RANGE_ARGS(in_size, 2),
-                                                                         STATIC_RANGE_ARGS(out_size, 4),
-                                                                         void * pad_raw) {
+void ime2_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 8, 32, true, true>(MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),
+                                                                          MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, out, 2),
+                                                                          STATIC_RANGE_ARGS(in_size, 2),
+                                                                          STATIC_RANGE_ARGS(out_size, 4),
+                                                                          void * pad_raw) {
     auto pad_val = reinterpret_cast<int16_t *>(pad_raw)[0];
 
     // po1/pi1 packs [M, N] into [nc, mc, nb, mb].
@@ -188,13 +189,12 @@ void spe_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 8, 32, true, true>(MEMREF_
 }
 
 template <>
-void spe_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 16, 8, false, false>(MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),
-                                                                           MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_,
-                                                                                                     out,
-                                                                                                     2),
-                                                                           STATIC_RANGE_ARGS(in_size, 2),
-                                                                           STATIC_RANGE_ARGS(out_size, 4),
-                                                                           void * pad_raw) {
+void ime2_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 16, 8, false, false>(
+    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),
+    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, out, 2),
+    STATIC_RANGE_ARGS(in_size, 2),
+    STATIC_RANGE_ARGS(out_size, 4),
+    void * pad_raw) {
     auto pad_val = reinterpret_cast<int16_t *>(pad_raw)[0];
 
     int64_t out_size0 = out_size[0];
@@ -235,13 +235,12 @@ void spe_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 16, 8, false, false>(MEMRE
 }
 
 template <>
-void spe_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 32, 8, false, false>(MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),
-                                                                           MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_,
-                                                                                                     out,
-                                                                                                     2),
-                                                                           STATIC_RANGE_ARGS(in_size, 2),
-                                                                           STATIC_RANGE_ARGS(out_size, 4),
-                                                                           void * pad_raw) {
+void ime2_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 32, 8, false, false>(
+    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, in, 2),
+    MEMREF_ARGDEF_STRIDEN_CXX(_spe_fp16_, out, 2),
+    STATIC_RANGE_ARGS(in_size, 2),
+    STATIC_RANGE_ARGS(out_size, 4),
+    void * pad_raw) {
     auto pad_val = reinterpret_cast<int16_t *>(pad_raw)[0];
 
     int64_t out_size0 = out_size[0];
@@ -283,41 +282,4 @@ void spe_pack<sizeof(_spe_fp16_), sizeof(_spe_fp16_), 32, 8, false, false>(MEMRE
     }
 }
 
-spe_pack_function_def get_spe_pack_function(const uint64_t march,
-                                            const size_t   in_element_bytes,
-                                            const size_t   out_element_bytes,
-                                            const size_t   mb,
-                                            const size_t   nb,
-                                            const bool     perm_inner,
-                                            const bool     perm_outer) {
-    SpineArchInfoDef arch_info;
-    arch_info.value = march;
-    if (arch_info.fields.core_ext_info.fields.ime & SPE_ARCH_IME2) {
-        static const std::vector<std::tuple<size_t, size_t, size_t, size_t, size_t, bool, bool, spe_pack_function_def>>
-            func_table = {
-                {
-                 // 1UL
-                    { 128, 1UL, 1UL, 16, 16, false, false, spe_pack<1UL, 1UL, 16, 16, false, false> },
-                 { 128, 1UL, 1UL, 16, 16, true, true, spe_pack<1UL, 1UL, 16, 16, true, true> },
-                 { 128, 1UL, 1UL, 16, 32, true, true, spe_pack<1UL, 1UL, 16, 32, true, true> },
-                 { 128, 1UL, 1UL, 32, 16, false, false, spe_pack<1UL, 1UL, 32, 16, false, false> },
-                 // 2UL
-                    { 128, 2UL, 2UL, 16, 8, false, false, spe_pack<2UL, 2UL, 16, 8, false, false> },
-                 { 128, 2UL, 2UL, 8, 16, true, true, spe_pack<2UL, 2UL, 8, 16, true, true> },
-                 { 128, 2UL, 2UL, 8, 32, true, true, spe_pack<2UL, 2UL, 8, 32, true, true> },
-                 { 128, 2UL, 2UL, 32, 8, false, false, spe_pack<2UL, 2UL, 32, 8, false, false> },
-                 }
-        };
-        for (const auto & [vector_info_def, in_element_bytes_def, out_element_bytes_def, mb_def, nb_def, perm_inner_def,
-                           perm_outer_def, func] : func_table) {
-            if ((vector_info_def == 0 || vector_info_def == arch_info.fields.vector_info) &&
-                in_element_bytes == in_element_bytes_def && out_element_bytes == out_element_bytes_def &&
-                mb == mb_def && nb == nb_def && perm_inner == perm_inner_def && perm_outer == perm_outer_def) {
-                return func;
-            }
-        }
-    }
-    return nullptr;
-}
-
-}  // namespace mlir::speir::spekernel::ime2
+}  // namespace mlir::speir::spekernel::detail

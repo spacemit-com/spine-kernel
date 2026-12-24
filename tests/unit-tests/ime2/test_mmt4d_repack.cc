@@ -208,9 +208,9 @@ std::string ime2_generate_mmt4d_repack_cases_name(
 /**
  * @brief Macro to register test suites with different configurations.
  *
- * Test coverage matrix (4 suites):
+ * Test coverage matrix (2 suites):
  * - Bias: b0 (no), b1 (yes)
- * - Epilogue types: ADD_BIAS_MINMAXCLIP, ADD_BIAS_MINMAXCLIP_INPLACE_ADD
+ * - Epilogue types: ADD_BIAS_MINMAXCLIP
  * - VLENB: 128 (vector register length)
  * - Data type: f16f16f16
  */
@@ -231,14 +231,6 @@ REGISTER_MMT4D_REPACK_TEST(f16f16f16_m16n32k8_bias_clip_b0,
                            spe_kernel_block_m16n32k8,
                            EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
                            false);
-REGISTER_MMT4D_REPACK_TEST(f16f16f16_m16n32k8_bias_inplace_add_clip_b0,
-                           128,
-                           _spe_fp16_,
-                           _spe_fp16_,
-                           _spe_fp16_,
-                           spe_kernel_block_m16n32k8,
-                           EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD,
-                           false);
 
 // b1: With bias
 REGISTER_MMT4D_REPACK_TEST(f16f16f16_m16n32k8_bias_clip_b1,
@@ -248,14 +240,6 @@ REGISTER_MMT4D_REPACK_TEST(f16f16f16_m16n32k8_bias_clip_b1,
                            _spe_fp16_,
                            spe_kernel_block_m16n32k8,
                            EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
-                           true);
-REGISTER_MMT4D_REPACK_TEST(f16f16f16_m16n32k8_bias_inplace_add_clip_b1,
-                           128,
-                           _spe_fp16_,
-                           _spe_fp16_,
-                           _spe_fp16_,
-                           spe_kernel_block_m16n32k8,
-                           EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD,
                            true);
 
 }  // namespace test

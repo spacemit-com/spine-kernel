@@ -3,6 +3,7 @@
 
 #include "bench_backend_traits.h"
 #include "bench_util.h"
+#include "spe_kernel_cxx_v2.h"
 
 namespace {
 
@@ -73,9 +74,11 @@ void bench_mmt4d_quantize_x4x4(benchmark::State & state) {
     const std::array<int64_t, 2> out_stride = { kMb * out_row_bytes, out_row_bytes };
 
     const auto core_info = Backend::GetCoreInfo();
-    const auto func      = mlir::speir::spekernel::get_spe_mmt4d_quantize_function(
-        core_info.arch_info.value, typeid(lhs_type), typeid(int4x2_t), typeid(out_type), { kMb, kNb, kKb }, false,
-        EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
+    using Lhs            = mlir::speir::ConstPackedPtr<lhs_type, mlir::speir::Tile2D<16, 16>>;
+    using Rhs            = mlir::speir::ConstPackedPtr<int4x2_t, mlir::speir::Tile2D<16, 16>>;
+    using Out            = mlir::speir::PackedPtr<out_type, mlir::speir::Tile2D<1, 1>>;
+    const auto func      = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(
+        core_info.arch_info.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
     if (!func) {
         state.SkipWithError("packed non-HP x4 mmt4d_quantize function is not registered");
         return;
@@ -98,34 +101,34 @@ void bench_mmt4d_quantize_x4x4(benchmark::State & state) {
 void mmt4d_quantize_x4x4_cases(benchmark::internal::Benchmark * benchmark) {
     benchmark->ArgNames({ "M", "N", "K" });
     for (const auto & shape : std::vector<std::array<int64_t, 3>>{
-             {1,     1,    1   },
-             { 16,   16,   32  },
-             { 15,   31,   31  },
-             { 16,   32,   32  },
-             { 17,   33,   33  },
-             { 16,   32,   31  },
-             { 16,   32,   33  },
-             { 16,   32,   63  },
-             { 16,   32,   65  },
-             { 16,   32,   64  },
-             { 16,   32,   128 },
-             { 16,   32,   256 },
-             { 16,   32,   512 },
-             { 16,   32,   1024},
-             { 16,   32,   2048},
-             { 64,   64,   64  },
-             { 64,   64,   1024},
-             { 32,   64,   1024},
-             { 64,   32,   1024},
-             { 64,   128,  1024},
-             { 128,  64,   1024},
-             { 128,  128,  1024},
-             { 256,  256,  1024},
-             { 784,  512,  128 },
-             { 208,  128,  1152},
-             { 1472, 64,   256 },
-             { 1,    4096, 4096},
-             { 128,  4096, 4096},
+             { 1,    1,    1    },
+             { 16,   16,   32   },
+             { 15,   31,   31   },
+             { 16,   32,   32   },
+             { 17,   33,   33   },
+             { 16,   32,   31   },
+             { 16,   32,   33   },
+             { 16,   32,   63   },
+             { 16,   32,   65   },
+             { 16,   32,   64   },
+             { 16,   32,   128  },
+             { 16,   32,   256  },
+             { 16,   32,   512  },
+             { 16,   32,   1024 },
+             { 16,   32,   2048 },
+             { 64,   64,   64   },
+             { 64,   64,   1024 },
+             { 32,   64,   1024 },
+             { 64,   32,   1024 },
+             { 64,   128,  1024 },
+             { 128,  64,   1024 },
+             { 128,  128,  1024 },
+             { 256,  256,  1024 },
+             { 784,  512,  128  },
+             { 208,  128,  1152 },
+             { 1472, 64,   256  },
+             { 1,    4096, 4096 },
+             { 128,  4096, 4096 },
     }) {
         benchmark->Args({ shape[0], shape[1], shape[2] });
     }

@@ -63,7 +63,7 @@ auto spe_mmt4d_quantize_v2(lhs_type lhs,
             }
         } else {
             using block_type = typename spe_quantized_block<mb, nb, kb>::type;
-            spe_mmt4d_quantize<lhs_element, rhs_element, out_element, block_type, false, epilogue_type>(
+            detail::ime2_mmt4d_quantize<lhs_element, rhs_element, out_element, block_type, false, epilogue_type>(
                 const_cast<lhs_element *>(lhs.data()), 0, lhs_stride, const_cast<rhs_element *>(b), 0, rhs_stride, dst,
                 0, out_stride, m, nr, k, epilogue_m_offset, epilogue_n_offset + ni, epilogue);
         }
@@ -156,16 +156,6 @@ spe_mmt4d_quantize_function_def get_spe_mmt4d_quantize_function_v2(uint64_t     
         { typeid(std::tuple<
               ConstPackedPtr<int8_t, Tile2D<16, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
               PackedPtr<int8_t, Tile2D<1, 1>>>),
-          EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-          &spe_mmt4d_entry_v2<
-              ConstPackedPtr<int8_t, Tile2D<16, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
-              PackedPtr<int8_t, Tile2D<1, 1>>,
-              ime2::spe_mmt4d_quantize_v2<
-                  ConstPackedPtr<int8_t, Tile2D<16, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
-                  PackedPtr<int8_t, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT>> },
-        { typeid(std::tuple<
-              ConstPackedPtr<int8_t, Tile2D<16, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
-              PackedPtr<int8_t, Tile2D<1, 1>>>),
           EPILOGUE_TYPE_ADD_BIAS_SWISH_MINMAXCLIP_REQUANT,
           &spe_mmt4d_entry_v2<
               ConstPackedPtr<int8_t, Tile2D<16, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
@@ -183,16 +173,6 @@ spe_mmt4d_quantize_function_def get_spe_mmt4d_quantize_function_v2(uint64_t     
               ime2::spe_mmt4d_quantize_v2<
                   ConstPackedPtr<int8_t, Tile2D<32, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
                   PackedPtr<int8_t, Tile2D<1, 1>>, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT>> },
-        { typeid(std::tuple<
-              ConstPackedPtr<int8_t, Tile2D<32, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
-              PackedPtr<int8_t, Tile2D<1, 1>>>),
-          EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-          &spe_mmt4d_entry_v2<
-              ConstPackedPtr<int8_t, Tile2D<32, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
-              PackedPtr<int8_t, Tile2D<1, 1>>,
-              ime2::spe_mmt4d_quantize_v2<
-                  ConstPackedPtr<int8_t, Tile2D<32, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
-                  PackedPtr<int8_t, Tile2D<1, 1>>, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT>> },
         { typeid(std::tuple<
               ConstPackedPtr<int8_t, Tile2D<16, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
               PackedPtr<float, Tile2D<1, 1>>>),

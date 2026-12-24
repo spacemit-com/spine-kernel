@@ -154,21 +154,14 @@ template <size_t epilogue_type> void VerifyIme1AddQuantize(bool inplace, bool wi
     }
 }
 
-TEST(Ime1Mmt4dAddQuantizeV2, FactoryRejectsInplaceAddFlagAndEmptyExtentsNoOp) {
+TEST(Ime1Mmt4dAddQuantizeV2, FactoryRejectsUnsupportedEpilogueAndEmptyExtentsNoOp) {
     using Lhs = ConstPackedPtr<int8_t, Tile2D<8, 8>>;
     using Rhs = ConstPackedPtr<int8_t, Tile2D<16, 8>>;
     using Out = PackedPtr<int8_t, Tile2D<1, 1>>;
 
     const auto arch = MakeIme1Arch();
-    EXPECT_EQ((get_spe_mmt4d_add_quantize_function_v2<Lhs, Rhs, Out>(
-                  arch.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT)),
-              nullptr);
-    EXPECT_EQ((get_spe_mmt4d_add_quantize_function_v2<Lhs, Rhs, Out>(
-                  arch.value, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT)),
-              nullptr);
-    EXPECT_EQ((get_spe_mmt4d_add_quantize_function_v2<Lhs, Rhs, Out>(
-                  0, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT)),
-              nullptr);
+    EXPECT_EQ((get_spe_mmt4d_add_quantize_function_v2<Lhs, Rhs, Out>(arch.value, EPILOGUE_TYPE_NONE)), nullptr);
+    EXPECT_EQ((get_spe_mmt4d_add_quantize_function_v2<Lhs, Rhs, Out>(0, EPILOGUE_TYPE_NONE)), nullptr);
 
     auto fn =
         get_spe_mmt4d_add_quantize_function_v2<Lhs, Rhs, Out>(arch.value, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);

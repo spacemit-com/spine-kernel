@@ -9,6 +9,7 @@
  * is transposed. Validates float32 output against scalar reference.
  */
 
+#include "spe_kernel_cxx_v2.h"
 #include "test_utils.h"
 
 namespace mlir::speir::spekernel {
@@ -96,13 +97,18 @@ class RvvMmt4dTransbTest : public ::testing::TestWithParam<std::tuple<int64_t, i
         core_info_scalar.arch_info.fields.core_ext_info.fields.rvv = 0;
         core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
         if (__riscv_vlenb() == vlenb) {
-            auto self_func = mlir::speir::spekernel::get_spe_mmt4d_transb_function(
-                core_info_rvv.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb },
-                blockwise_output, epilogue_type);
+            using Lhs = ConstPackedPtr<lhs_type, Tile2D<kernel_block::mb, kernel_block::kb>>;
+            using Rhs = ConstPackedPtr<rhs_type, Tile2D_T<kernel_block::nb, kernel_block::kb>>;
+            using Out =
+                std::conditional_t<blockwise_output, PackedPtr<out_type, Tile2D<kernel_block::mb, kernel_block::nb>>,
+                                   PackedPtr<out_type, Tile2D<1, 1>>>;
+            auto self_func = mlir::speir::spekernel::get_spe_mmt4d_function_v2<Lhs, Rhs, Out>(
+                core_info_rvv.arch_info.value, epilogue_type);
 
-            auto ref_func = mlir::speir::spekernel::get_spe_mmt4d_transb_function(
-                core_info_scalar.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb },
-                blockwise_output, epilogue_type);
+            auto ref_func = mlir::speir::spekernel::get_spe_mmt4d_function_v2<Lhs, Rhs, Out>(
+                core_info_scalar.arch_info.value, epilogue_type);
+            ASSERT_NE(self_func, nullptr);
+            ASSERT_NE(ref_func, nullptr);
             ref_func(lhs_tensor_values.data(), lhs_offset, lhs_stride, rhs_tensor_values.data(), rhs_offset, rhs_stride,
                      ref_tensor_values.data(), out_offset, out_stride, M, N, K, 0, 0, &epilogue);
             self_func(lhs_tensor_values.data(), lhs_offset, lhs_stride, rhs_tensor_values.data(), rhs_offset,

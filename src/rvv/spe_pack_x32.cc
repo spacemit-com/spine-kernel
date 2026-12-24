@@ -4,19 +4,20 @@
 #include "spe_pack_8x8.h"
 #include "spe_pack_inner_kernel.h"
 
-namespace mlir::speir::spekernel::rvv {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::rvv;
 
 template <>
-void spe_pack<sizeof(float), sizeof(float), 8, 8, false, false>(MEMREF_ARGDEF_STRIDEN_CXX(float, in, 2),
+void rvv_pack<sizeof(float), sizeof(float), 8, 8, false, false>(MEMREF_ARGDEF_STRIDEN_CXX(float, in, 2),
                                                                 MEMREF_ARGDEF_STRIDEN_CXX(float, out, 2),
                                                                 STATIC_RANGE_ARGS(in_size, 2),
                                                                 STATIC_RANGE_ARGS(out_size, 4),
                                                                 void * pad_raw) {
-    detail::Pack8x8<4>(in, in_offset, in_stride, out, out_offset, out_stride, in_size, out_size, pad_raw);
+    rvv::detail::Pack8x8<4>(in, in_offset, in_stride, out, out_offset, out_stride, in_size, out_size, pad_raw);
 }
 
 template <>
-void spe_pack<sizeof(float), sizeof(float), 8, 8, true, false>(  //
+void rvv_pack<sizeof(float), sizeof(float), 8, 8, true, false>(  //
     MEMREF_ARGDEF_STRIDEN_CXX(float, in, 2),                     //
     MEMREF_ARGDEF_STRIDEN_CXX(float, out, 2),                    //
     STATIC_RANGE_ARGS(in_size, 2),                               //
@@ -52,7 +53,7 @@ void spe_pack<sizeof(float), sizeof(float), 8, 8, true, false>(  //
 }
 
 template <>
-void spe_pack<sizeof(float), sizeof(float), 8, 16, false, true>(  //
+void rvv_pack<sizeof(float), sizeof(float), 8, 16, false, true>(  //
     MEMREF_ARGDEF_STRIDEN_CXX(float, in, 2),                      //
     MEMREF_ARGDEF_STRIDEN_CXX(float, out, 2),                     //
     STATIC_RANGE_ARGS(in_size, 2),                                //
@@ -85,4 +86,4 @@ void spe_pack<sizeof(float), sizeof(float), 8, 16, false, true>(  //
                                             out_size1, out_stride_0, out_stride_1, mc, pad_val);
 }
 
-}  // namespace mlir::speir::spekernel::rvv
+}  // namespace mlir::speir::spekernel::detail

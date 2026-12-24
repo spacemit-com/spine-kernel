@@ -5,7 +5,9 @@
 
 #include "spe_mmt4d_quantize_x4x4_inner_kernel.h"
 
-namespace mlir::speir::spekernel::ime2 {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::ime2;
+
 namespace {
 
 uint8_t load_x4(const int8_t * row, int64_t index) {
@@ -24,21 +26,20 @@ void store_x4(int8_t * row, int64_t index, int32_t value) {
 }
 
 template <bool lhs_unsigned>
-void mmt4d_quantize_x4x4_non_hp(
-    const int8_t *                 lhs_ptr,
-    const std::array<int64_t, 2> & lhs_stride,
-    const int8_t *                 rhs_ptr,
-    const std::array<int64_t, 2> & rhs_stride,
-    int8_t *                       out_ptr,
-    const std::array<int64_t, 2> & out_stride,
-    int64_t                        m,
-    int64_t                        n,
-    int64_t                        k,
-    int64_t                        m_start,
-    int64_t                        n_start,
-    spe_epilogue_params_t<float> * epilogue_params,
-    int32_t                        output_min,
-    int32_t                        output_max) {
+void mmt4d_quantize_x4x4_non_hp(const int8_t *                 lhs_ptr,
+                                const std::array<int64_t, 2> & lhs_stride,
+                                const int8_t *                 rhs_ptr,
+                                const std::array<int64_t, 2> & rhs_stride,
+                                int8_t *                       out_ptr,
+                                const std::array<int64_t, 2> & out_stride,
+                                int64_t                        m,
+                                int64_t                        n,
+                                int64_t                        k,
+                                int64_t                        m_start,
+                                int64_t                        n_start,
+                                spe_epilogue_params_t<float> * epilogue_params,
+                                int32_t                        output_min,
+                                int32_t                        output_max) {
     constexpr int64_t mb = 16;
     constexpr int64_t nb = 16;
     constexpr int64_t kb = 32;
@@ -134,22 +135,20 @@ void mmt4d_quantize_x4x4_non_hp(
 }  // namespace
 
 template <>
-void spe_mmt4d_quantize<
-    int4x2_t,
-    int4x2_t,
-    int4x2_t,
-    spe_kernel_block_m16n16k32,
-    false,
-    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> (
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, lhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, out, 2),
-    int64_t m,
-    int64_t n,
-    int64_t k,
-    int64_t m_start,
-    int64_t n_start,
-    void *  epilogue) {
+void ime2_mmt4d_quantize<int4x2_t,
+                         int4x2_t,
+                         int4x2_t,
+                         spe_kernel_block_m16n16k32,
+                         false,
+                         EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT>(MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, lhs, 2),
+                                                                    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
+                                                                    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, out, 2),
+                                                                    int64_t m,
+                                                                    int64_t n,
+                                                                    int64_t k,
+                                                                    int64_t m_start,
+                                                                    int64_t n_start,
+                                                                    void *  epilogue) {
     mmt4d_quantize_x4x4_non_hp<false>(reinterpret_cast<const int8_t *>(lhs) + lhs_offset, lhs_stride,
                                       reinterpret_cast<const int8_t *>(rhs) + rhs_offset, rhs_stride,
                                       reinterpret_cast<int8_t *>(out) + out_offset, out_stride, m, n, k, m_start,
@@ -157,26 +156,24 @@ void spe_mmt4d_quantize<
 }
 
 template <>
-void spe_mmt4d_quantize<
-    uint4x2_t,
-    int4x2_t,
-    uint4x2_t,
-    spe_kernel_block_m16n16k32,
-    false,
-    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> (
-    MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, lhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, out, 2),
-    int64_t m,
-    int64_t n,
-    int64_t k,
-    int64_t m_start,
-    int64_t n_start,
-    void *  epilogue) {
+void ime2_mmt4d_quantize<uint4x2_t,
+                         int4x2_t,
+                         uint4x2_t,
+                         spe_kernel_block_m16n16k32,
+                         false,
+                         EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT>(MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, lhs, 2),
+                                                                    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
+                                                                    MEMREF_ARGDEF_STRIDEN_CXX(uint4x2_t, out, 2),
+                                                                    int64_t m,
+                                                                    int64_t n,
+                                                                    int64_t k,
+                                                                    int64_t m_start,
+                                                                    int64_t n_start,
+                                                                    void *  epilogue) {
     mmt4d_quantize_x4x4_non_hp<true>(reinterpret_cast<const int8_t *>(lhs) + lhs_offset, lhs_stride,
                                      reinterpret_cast<const int8_t *>(rhs) + rhs_offset, rhs_stride,
                                      reinterpret_cast<int8_t *>(out) + out_offset, out_stride, m, n, k, m_start,
                                      n_start, reinterpret_cast<spe_epilogue_params_t<float> *>(epilogue), 0, 15);
 }
 
-}  // namespace mlir::speir::spekernel::ime2
+}  // namespace mlir::speir::spekernel::detail

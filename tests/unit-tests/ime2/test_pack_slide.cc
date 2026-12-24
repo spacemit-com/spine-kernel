@@ -10,6 +10,7 @@
  * offsets.
  */
 
+#include "spe_kernel_cxx_v2.h"
 #include "test_utils.h"
 
 namespace mlir::speir::spekernel {
@@ -83,10 +84,15 @@ class Ime2PackSlideTest : public ::testing::TestWithParam<std::tuple<int64_t, in
         core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
 
         // Get kernel functions
-        auto self_func = mlir::speir::spekernel::get_spe_pack_slide_function(
-            core_info_rvv.arch_info.value, in_element_bytes, out_element_bytes, MB, NB, Perm_inner, Perm_outer);
-        auto ref_func = mlir::speir::spekernel::get_spe_pack_slide_function(
-            core_info_scalar.arch_info.value, in_element_bytes, out_element_bytes, MB, NB, Perm_inner, Perm_outer);
+        using Tile  = std::conditional_t<Perm_inner, Tile2D_T<MB, NB>, Tile2D<MB, NB>>;
+        using Outer = std::conditional_t<Perm_outer, ColMajor, RowMajor>;
+        using Src   = ConstPackedPtr<in_type, Tile2D<1, 1>>;
+        using Out   = PackedPtr<out_type, Tile, Outer>;
+        auto self_func =
+            mlir::speir::spekernel::get_spe_pack_slide_function_v2<Src, Out>(core_info_rvv.arch_info.value);
+        auto ref_func =
+            mlir::speir::spekernel::get_spe_pack_slide_function_v2<Src, Out>(core_info_scalar.arch_info.value);
+        ASSERT_TRUE(self_func && ref_func);
 
         // Execute target and reference implementations
         self_func(input_tensor_values.data(), (int64_t) 0, in_stride_array, output_tensor_values.data(), (int64_t) 0,
@@ -108,7 +114,8 @@ TEST(Ime2PackSlide, M8N16SingleBlockStopsAtAllocation) {
     SpineCoreInfo core{};
     core.arch_info.fields.vector_info              = __riscv_vlenb();
     core.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
-    auto pack = get_spe_pack_slide_function(core.arch_info.value, 1, 1, 8, 16, false, false);
+    auto pack = get_spe_pack_slide_function_v2<ConstPackedPtr<int8_t, Tile2D<1, 1>>, PackedPtr<int8_t, Tile2D<8, 16>>>(
+        core.arch_info.value);
     ASSERT_TRUE(pack);
     pack(input.data(), 0, { pitch, 1 }, output.data(), 0, { tile_bytes, tile_bytes }, { 7, 16 }, { 1, 1, 8, 16 },
          { 1, 0 }, &pad);
@@ -127,7 +134,9 @@ TEST(Ime2PackSlide, M16N16PreservesOutputBlockRowGap) {
     SpineCoreInfo core{};
     core.arch_info.fields.vector_info              = __riscv_vlenb();
     core.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
-    auto native = get_spe_pack_slide_function(core.arch_info.value, 1, 1, 16, 16, false, false);
+    auto native =
+        get_spe_pack_slide_function_v2<ConstPackedPtr<int8_t, Tile2D<1, 1>>, PackedPtr<int8_t, Tile2D<16, 16>>>(
+            core.arch_info.value);
     ASSERT_TRUE(native);
     native(input.data(), 0, { 16, 1 }, output.data(), 0, { pitch, tile_bytes }, { 31, 16 }, { 2, 1, 16, 16 }, { 1, 0 },
            &pad);
@@ -152,7 +161,9 @@ TEST(Ime2PackSlide, M16N8OddByteOffsetsAndPitch) {
     SpineCoreInfo                            core{};
     core.arch_info.fields.vector_info              = __riscv_vlenb();
     core.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
-    auto native = get_spe_pack_slide_function(core.arch_info.value, 2, 2, 16, 8, false, false);
+    auto native =
+        get_spe_pack_slide_function_v2<ConstPackedPtr<uint16_t, Tile2D<1, 1>>, PackedPtr<uint16_t, Tile2D<16, 8>>>(
+            core.arch_info.value);
     auto scalar =
         get_spe_pack_slide_function_v2<ConstPackedPtr<uint16_t, Tile2D<1, 1>>, PackedPtr<uint16_t, Tile2D<16, 8>>>(0);
     ASSERT_TRUE(native);

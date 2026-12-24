@@ -85,10 +85,13 @@ class Ime2PackTest : public ::testing::TestWithParam<std::tuple<int64_t, int64_t
         core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
 
         // Get kernel functions
-        auto self_func = mlir::speir::spekernel::get_spe_pack_function(
-            core_info_ime2.arch_info.value, in_element_bytes, out_element_bytes, MB, NB, Perm_inner, Perm_outer);
-        auto ref_func = mlir::speir::spekernel::get_spe_pack_function(
-            core_info_scalar.arch_info.value, in_element_bytes, out_element_bytes, MB, NB, Perm_inner, Perm_outer);
+        using Tile     = std::conditional_t<Perm_inner, Tile2D_T<MB, NB>, Tile2D<MB, NB>>;
+        using Outer    = std::conditional_t<Perm_outer, ColMajor, RowMajor>;
+        using Src      = ConstPackedPtr<in_type, Tile2D<1, 1>>;
+        using Out      = PackedPtr<out_type, Tile, Outer>;
+        auto self_func = mlir::speir::spekernel::get_spe_pack_function_v2<Src, Out>(core_info_ime2.arch_info.value);
+        auto ref_func  = mlir::speir::spekernel::get_spe_pack_function_v2<Src, Out>(core_info_scalar.arch_info.value);
+        ASSERT_TRUE(self_func && ref_func);
 
         // Execute target and reference implementations
         self_func(input_tensor_values.data(), (int64_t) 0, in_stride_array, output_tensor_values.data(), (int64_t) 0,
@@ -205,10 +208,9 @@ template <typename Out> void CheckPitchedPackGrid() {
     SpineArchInfoDef     arch{};
     arch.fields.vector_info              = __riscv_vlenb();
     arch.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
-    const auto native_v1 = get_spe_pack_function(arch.value, bytes, bytes, mb, nb, transposed, col_major);
-    const auto native_v2 = get_spe_pack_function_v2<Src, Out>(arch.value);
-    const auto reference = get_spe_pack_function_v2<Src, Out>(0);
-    ASSERT_TRUE(native_v1 && native_v2 && reference);
+    const auto native_v2                 = get_spe_pack_function_v2<Src, Out>(arch.value);
+    const auto reference                 = get_spe_pack_function_v2<Src, Out>(0);
+    ASSERT_TRUE(native_v2 && reference);
 
     for (int64_t row_blocks : { mc - 1, mc + 1 }) {
         for (int64_t col_blocks : { nc - 1, nc + 1 }) {
@@ -222,11 +224,9 @@ template <typename Out> void CheckPitchedPackGrid() {
                                        { outer0, outer1, transposed ? nb : mb, transposed ? mb : nb }, &pad);
             };
             pack(reference, expected);
-            for (const auto & kernel : { native_v1, native_v2 }) {
-                std::fill(actual.begin(), actual.end(), 0x51);
-                pack(kernel, actual);
-                EXPECT_EQ(actual, expected);
-            }
+            std::fill(actual.begin(), actual.end(), 0x51);
+            pack(native_v2, actual);
+            EXPECT_EQ(actual, expected);
         }
     }
 }
@@ -251,10 +251,10 @@ template <size_t MB> void verify_x8_partial_m_full_vlen_and_guard_page() {
     core_info_scalar.arch_info.fields.core_ext_info.fields.rvv = 0;
     core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
 
-    auto ime2_func =
-        mlir::speir::spekernel::get_spe_pack_function(core_info_ime2.arch_info.value, 1, 1, MB, 16, false, false);
-    auto ref_func =
-        mlir::speir::spekernel::get_spe_pack_function(core_info_scalar.arch_info.value, 1, 1, MB, 16, false, false);
+    using Src      = ConstPackedPtr<int8_t, Tile2D<1, 1>>;
+    using Out      = PackedPtr<int8_t, Tile2D<MB, 16>>;
+    auto ime2_func = mlir::speir::spekernel::get_spe_pack_function_v2<Src, Out>(core_info_ime2.arch_info.value);
+    auto ref_func  = mlir::speir::spekernel::get_spe_pack_function_v2<Src, Out>(core_info_scalar.arch_info.value);
     ASSERT_NE(ime2_func, nullptr);
     ASSERT_NE(ref_func, nullptr);
 

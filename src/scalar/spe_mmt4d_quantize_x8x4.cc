@@ -7,7 +7,9 @@
 
 #include "spe_kernel_helper.h"
 
-namespace mlir::speir::spekernel::scalar {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::scalar;
+
 namespace {
 
 static_assert(sizeof(int4x2_t) == 1, "packed x4 MMT4D requires one-byte int4x2_t storage");
@@ -24,19 +26,18 @@ int64_t paired_n_parameter_index(int64_t n) {
     return group * 8 + (n % 16) / 2;
 }
 
-void mmt4d_quantize_x8x4(
-    const int8_t *                 lhs_ptr,
-    const std::array<int64_t, 2> & lhs_stride,
-    const int8_t *                 rhs_ptr,
-    const std::array<int64_t, 2> & rhs_stride,
-    int8_t *                       out_ptr,
-    const std::array<int64_t, 2> & out_stride,
-    int64_t                        m,
-    int64_t                        n,
-    int64_t                        k,
-    int64_t                        m_start,
-    int64_t                        n_start,
-    spe_epilogue_params_t<float> * epilogue_params) {
+void mmt4d_quantize_x8x4(const int8_t *                 lhs_ptr,
+                         const std::array<int64_t, 2> & lhs_stride,
+                         const int8_t *                 rhs_ptr,
+                         const std::array<int64_t, 2> & rhs_stride,
+                         int8_t *                       out_ptr,
+                         const std::array<int64_t, 2> & out_stride,
+                         int64_t                        m,
+                         int64_t                        n,
+                         int64_t                        k,
+                         int64_t                        m_start,
+                         int64_t                        n_start,
+                         spe_epilogue_params_t<float> * epilogue_params) {
     constexpr int64_t mb         = 16;
     constexpr int64_t nb         = 32;
     constexpr int64_t kb         = 16;
@@ -126,26 +127,24 @@ void mmt4d_quantize_x8x4(
 }  // namespace
 
 template <>
-void spe_mmt4d_quantize<
-    int8_t,
-    int4x2_t,
-    int8_t,
-    spe_kernel_block_m16n32k16,
-    false,
-    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT>(
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, lhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
-    int64_t m,
-    int64_t n,
-    int64_t k,
-    int64_t m_start,
-    int64_t n_start,
-    void *  epilogue) {
+void scalar_mmt4d_quantize<int8_t,
+                           int4x2_t,
+                           int8_t,
+                           spe_kernel_block_m16n32k16,
+                           false,
+                           EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, lhs, 2),
+                                                                      MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
+                                                                      MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
+                                                                      int64_t m,
+                                                                      int64_t n,
+                                                                      int64_t k,
+                                                                      int64_t m_start,
+                                                                      int64_t n_start,
+                                                                      void *  epilogue) {
     mmt4d_quantize_x8x4(reinterpret_cast<const int8_t *>(lhs) + lhs_offset, lhs_stride,
                         reinterpret_cast<const int8_t *>(rhs) + rhs_offset, rhs_stride,
                         reinterpret_cast<int8_t *>(out) + out_offset, out_stride, m, n, k, m_start, n_start,
                         reinterpret_cast<spe_epilogue_params_t<float> *>(epilogue));
 }
 
-}  // namespace mlir::speir::spekernel::scalar
+}  // namespace mlir::speir::spekernel::detail

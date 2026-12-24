@@ -3,10 +3,11 @@
 
 #include "spe_pack_inner_kernel.h"
 
-namespace mlir::speir::spekernel::rvv {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::rvv;
 
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, true, true>(  //
+void rvv_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, true, true>(  //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                     //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                    //
     STATIC_RANGE_ARGS(in_size, 2),                                //
@@ -36,7 +37,7 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, true, true>(  //
 }
 
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, false, true>(  //
+void rvv_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, false, true>(  //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                      //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                     //
     STATIC_RANGE_ARGS(in_size, 2),                                 //
@@ -66,7 +67,7 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, false, true>(  //
 }
 
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, true, false>(  //
+void rvv_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, true, false>(  //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                      //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                     //
     STATIC_RANGE_ARGS(in_size, 2),                                 //
@@ -95,7 +96,7 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, true, false>(  //
 }
 
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, false, false>(  //
+void rvv_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, false, false>(  //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                       //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                      //
     STATIC_RANGE_ARGS(in_size, 2),                                  //
@@ -126,7 +127,7 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 8, 8, false, false>(  //
 }
 
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 8, false, false>(  //
+void rvv_pack<sizeof(int8_t), sizeof(int8_t), 16, 8, false, false>(  //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                        //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                       //
     STATIC_RANGE_ARGS(in_size, 2),                                   //
@@ -180,7 +181,7 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 8, false, false>(  //
 }
 
 template <>
-void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 16, false, false>(  //
+void rvv_pack<sizeof(int8_t), sizeof(int8_t), 16, 16, false, false>(  //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),                         //
     MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),                        //
     STATIC_RANGE_ARGS(in_size, 2),                                    //
@@ -224,4 +225,4 @@ void spe_pack<sizeof(int8_t), sizeof(int8_t), 16, 16, false, false>(  //
     }
 }
 
-}  // namespace mlir::speir::spekernel::rvv
+}  // namespace mlir::speir::spekernel::detail

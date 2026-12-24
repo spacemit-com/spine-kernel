@@ -91,12 +91,14 @@ class Ime2Im2colPack2dTest : public ::testing::TestWithParam<std::tuple<int64_t,
         core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
 
         // Get kernel functions
-        auto ref_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function(
-            core_info_scalar.arch_info.value, in_element_bytes, out_element_bytes, mb, kb, { kernel_h, kernel_w },
-            { stride_h, stride_w }, { dilation_h, dilation_w });
-        auto self_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function(
-            core_info_ime2.arch_info.value, in_element_bytes, out_element_bytes, mb, kb, { kernel_h, kernel_w },
-            { stride_h, stride_w }, { dilation_h, dilation_w });
+        using Layout  = PackedPtr<std::array<std::byte, sizeof(out_type)>, Tile2D<mb, kb>>;
+        auto ref_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function_v2(
+            core_info_scalar.arch_info.value, typeid(Layout), { kernel_h, kernel_w }, { stride_h, stride_w },
+            { dilation_h, dilation_w });
+        auto self_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function_v2(
+            core_info_ime2.arch_info.value, typeid(Layout), { kernel_h, kernel_w }, { stride_h, stride_w },
+            { dilation_h, dilation_w });
+        ASSERT_TRUE(ref_func && self_func);
 
         // Execute reference and target implementations
         ref_func(input_tensor_values.data(), (int64_t) 0, in_stride_array, ref_tensor_values.data(), (int64_t) 0,
@@ -428,19 +430,20 @@ template <typename T, int64_t kb> void RunIm2colPack3x3Case(const Im2colPack3x3C
     const std::array<int64_t, 2> input_stride  = { in_stride_0, in_stride_1 };
     const std::array<int64_t, 2> output_stride = { out_stride_0, out_stride_1 };
 
+    using Layout = PackedPtr<std::array<std::byte, sizeof(T)>, Tile2D<mb, kb>>;
     SpineCoreInfo scalar_core_info;
     scalar_core_info.arch_info.fields.core_ext_info.fields.rvv = 0;
     scalar_core_info.arch_info.fields.core_ext_info.fields.ime = 0;
-    auto scalar_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function(
-        scalar_core_info.arch_info.value, sizeof(T), sizeof(T), mb, kb, { 3, 3 }, { 2, 2 }, { 1, 1 });
+    auto scalar_func = mlir::speir::spekernel::get_spe_im2col_pack_2d_function_v2(
+        scalar_core_info.arch_info.value, typeid(Layout), { 3, 3 }, { 2, 2 }, { 1, 1 });
     ASSERT_TRUE(scalar_func);
 
     SpineCoreInfo ime2_core_info;
     ime2_core_info.arch_info.fields.vector_info              = __riscv_vlenb();
     ime2_core_info.arch_info.fields.core_ext_info.fields.rvv = 1;
     ime2_core_info.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
-    auto ime2_func = ime2::get_spe_im2col_pack_2d_function(ime2_core_info.arch_info.value, sizeof(T), sizeof(T), mb, kb,
-                                                           { 3, 3 }, { 2, 2 }, { 1, 1 });
+    auto ime2_func = ime2::get_spe_im2col_pack_2d_function_v2(ime2_core_info.arch_info.value, typeid(Layout), { 3, 3 },
+                                                              { 2, 2 }, { 1, 1 });
     ASSERT_TRUE(ime2_func);
 
     scalar_func(input.data(), 0, input_stride, scalar_output.data(), 0, output_stride, input_shape.data(),
@@ -455,30 +458,34 @@ template <typename T, int64_t kb> void RunIm2colPack3x3Case(const Im2colPack3x3C
 }
 
 TEST(Ime2Im2colPack2dDispatchTest, RejectsUnsupportedArchitectureAndConfiguration) {
+    using S8M16K16 = PackedPtr<std::array<std::byte, 1>, Tile2D<16, 16>>;
+    using S8M32K16 = PackedPtr<std::array<std::byte, 1>, Tile2D<32, 16>>;
+    using F16M16K8 = PackedPtr<std::array<std::byte, 2>, Tile2D<16, 8>>;
+
     SpineCoreInfo core_info;
     core_info.arch_info.fields.vector_info = 128;
 
-    auto no_ime2 = ime2::get_spe_im2col_pack_2d_function(core_info.arch_info.value, sizeof(int8_t), sizeof(int8_t), 16,
-                                                         16, { 3, 3 }, { 2, 2 }, { 1, 1 });
+    auto no_ime2 = ime2::get_spe_im2col_pack_2d_function_v2(core_info.arch_info.value, typeid(S8M16K16), { 3, 3 },
+                                                            { 2, 2 }, { 1, 1 });
     EXPECT_FALSE(no_ime2);
 
     core_info.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
     core_info.arch_info.fields.vector_info              = 64;
-    auto wrong_vector = ime2::get_spe_im2col_pack_2d_function(core_info.arch_info.value, sizeof(int8_t), sizeof(int8_t),
-                                                              16, 16, { 3, 3 }, { 2, 2 }, { 1, 1 });
+    auto wrong_vector = ime2::get_spe_im2col_pack_2d_function_v2(core_info.arch_info.value, typeid(S8M16K16), { 3, 3 },
+                                                                 { 2, 2 }, { 1, 1 });
     EXPECT_FALSE(wrong_vector);
 
     core_info.arch_info.fields.vector_info = 128;
-    auto s8_func  = ime2::get_spe_im2col_pack_2d_function(core_info.arch_info.value, sizeof(int8_t), sizeof(int8_t), 16,
-                                                          16, { 3, 3 }, { 2, 2 }, { 1, 1 });
-    auto f16_func = ime2::get_spe_im2col_pack_2d_function(core_info.arch_info.value, sizeof(_spe_fp16_),
-                                                          sizeof(_spe_fp16_), 16, 8, { 3, 3 }, { 2, 2 }, { 1, 1 });
-    auto unsupported = ime2::get_spe_im2col_pack_2d_function(core_info.arch_info.value, sizeof(int8_t), sizeof(int8_t),
-                                                             16, 16, { 5, 5 }, { 2, 2 }, { 1, 1 });
-    auto legacy_m16  = ime2::get_spe_im2col_pack_2d_function(core_info.arch_info.value, sizeof(int8_t), sizeof(int8_t),
-                                                             16, 16, { 3, 4 }, { 2, 2 }, { 1, 1 });
-    auto legacy_m32  = ime2::get_spe_im2col_pack_2d_function(core_info.arch_info.value, sizeof(int8_t), sizeof(int8_t),
-                                                             32, 16, { 7, 8 }, { 2, 2 }, { 1, 1 });
+    auto s8_func     = ime2::get_spe_im2col_pack_2d_function_v2(core_info.arch_info.value, typeid(S8M16K16), { 3, 3 },
+                                                                { 2, 2 }, { 1, 1 });
+    auto f16_func    = ime2::get_spe_im2col_pack_2d_function_v2(core_info.arch_info.value, typeid(F16M16K8), { 3, 3 },
+                                                                { 2, 2 }, { 1, 1 });
+    auto unsupported = ime2::get_spe_im2col_pack_2d_function_v2(core_info.arch_info.value, typeid(S8M16K16), { 5, 5 },
+                                                                { 2, 2 }, { 1, 1 });
+    auto legacy_m16  = ime2::get_spe_im2col_pack_2d_function_v2(core_info.arch_info.value, typeid(S8M16K16), { 3, 4 },
+                                                                { 2, 2 }, { 1, 1 });
+    auto legacy_m32  = ime2::get_spe_im2col_pack_2d_function_v2(core_info.arch_info.value, typeid(S8M32K16), { 7, 8 },
+                                                                { 2, 2 }, { 1, 1 });
 
     EXPECT_TRUE(s8_func);
     EXPECT_TRUE(f16_func);

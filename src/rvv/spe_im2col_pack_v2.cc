@@ -147,10 +147,10 @@ auto spe_im2col_pack_2d_v2(in_type in,
                 return;
             }
         }
-        rvv::spe_im2col_pack_2d<element_bytes, element_bytes, mb, kb, kernel_h, kernel_w, stride_h, stride_w,
-                                dilation_h, dilation_w>(const_cast<typename in_type::raw_elem_t *>(in.data()), 0,
-                                                        in_stride, out.data(), 0, out_stride, in_size.data(),
-                                                        out_size.data(), 0, 0, 0, 0, start, count, pad);
+        detail::rvv_im2col_pack_2d<element_bytes, element_bytes, mb, kb, kernel_h, kernel_w, stride_h, stride_w,
+                                   dilation_h, dilation_w>(const_cast<typename in_type::raw_elem_t *>(in.data()), 0,
+                                                           in_stride, out.data(), 0, out_stride, in_size.data(),
+                                                           out_size.data(), 0, 0, 0, 0, start, count, pad);
     }
 }
 

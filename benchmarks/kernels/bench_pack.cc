@@ -3,6 +3,7 @@
 
 #include "bench_backend_traits.h"
 #include "bench_util.h"
+#include "spe_kernel_cxx_v2.h"
 
 static const std::vector<std::string> bench_pack_arg_names = { "M", "N" };
 
@@ -49,9 +50,16 @@ void bench_pack_func(benchmark::State & state) {
     const std::array<int64_t, 4> OutSizeArray   = { OutSize0, OutSize1, OutSize2, OutSize3 };
     const std::array<int64_t, 2> OutStrideArray = { OutStride0, OutStride1 };
 
+    using Tile     = std::conditional_t<Perm_inner, mlir::speir::Tile2D_T<MB, NB>, mlir::speir::Tile2D<MB, NB>>;
+    using Outer    = std::conditional_t<Perm_outer, mlir::speir::ColMajor, mlir::speir::RowMajor>;
+    using Src      = mlir::speir::ConstPackedPtr<in_type, mlir::speir::Tile2D<1, 1>>;
+    using Out      = mlir::speir::PackedPtr<out_type, Tile, Outer>;
     auto core_info = Backend::GetCoreInfo();
-    auto self_func = mlir::speir::spekernel::get_spe_pack_function(core_info.arch_info.value, in_element_bytes,
-                                                                   out_element_bytes, MB, NB, Perm_inner, Perm_outer);
+    auto self_func = mlir::speir::spekernel::get_spe_pack_function_v2<Src, Out>(core_info.arch_info.value);
+    if (!self_func) {
+        state.SkipWithError("pack function is not registered for this benchmark case");
+        return;
+    }
     self_func(InputTensorValues.data(), (int64_t) 0, InStrideArray, OutputTensorValues.data(), (int64_t) 0,
               OutStrideArray, InSizeArray, OutSizeArray, (out_type *) &PadValue);
     for (auto _ : state) {
@@ -77,13 +85,23 @@ BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 1, 1, 8, 8, true, false)->App
 BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 1, 1, 8, 8, false, false)->Apply(bench_pack_cases)->UseRealTime();
 BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 1, 1, 8, 8, false, true)->Apply(bench_pack_cases)->UseRealTime();
 BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 1, 1, 16, 8, false, false)->Apply(bench_pack_cases)->UseRealTime();
-BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 2UL, 2UL, 8, 8, false, false)->Apply(bench_pack_cases)->UseRealTime();
+BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 2UL, 2UL, 8, 8, false, false)
+    ->Apply(bench_pack_cases)
+    ->UseRealTime();
 BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 2UL, 2UL, 8, 8, true, false)->Apply(bench_pack_cases)->UseRealTime();
-BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 2UL, 2UL, 8, 16, false, false)->Apply(bench_pack_cases)->UseRealTime();
-BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 2UL, 2UL, 16, 16, true, false)->Apply(bench_pack_cases)->UseRealTime();
-BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 4UL, 4UL, 8, 8, false, false)->Apply(bench_pack_cases)->UseRealTime();
+BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 2UL, 2UL, 8, 16, false, false)
+    ->Apply(bench_pack_cases)
+    ->UseRealTime();
+BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 2UL, 2UL, 16, 16, true, false)
+    ->Apply(bench_pack_cases)
+    ->UseRealTime();
+BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 4UL, 4UL, 8, 8, false, false)
+    ->Apply(bench_pack_cases)
+    ->UseRealTime();
 BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 4UL, 4UL, 8, 8, true, false)->Apply(bench_pack_cases)->UseRealTime();
-BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 4UL, 4UL, 8, 16, false, true)->Apply(bench_pack_cases)->UseRealTime();
+BENCHMARK_TEMPLATE(bench_pack_func, ScalarBackend, 4UL, 4UL, 8, 16, false, true)
+    ->Apply(bench_pack_cases)
+    ->UseRealTime();
 #endif  // BENCH_REGISTER_SCALAR
 #if defined(BENCH_REGISTER_RVV)
 BENCHMARK_TEMPLATE(bench_pack_func, RvvBackend, 1, 1, 8, 8, true, true)->Apply(bench_pack_cases)->UseRealTime();

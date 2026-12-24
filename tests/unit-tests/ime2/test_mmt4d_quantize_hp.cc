@@ -10,19 +10,20 @@
  * and min/max clipping against scalar reference.
  */
 
+#include "spe_kernel_cxx_v2.h"
 #include "test_utils.h"
 
 namespace mlir::speir::spekernel {
 namespace test {
 
-template <typename  lhs_type,
-          typename  rhs_type,
-          typename  out_type,
-          typename  kernel_block,
-          bool      blockwise_output,
-          size_t    epilogue_type,
-          bool      has_row_sum,
-          bool      has_bias>
+template <typename lhs_type,
+          typename rhs_type,
+          typename out_type,
+          typename kernel_block,
+          bool   blockwise_output,
+          size_t epilogue_type,
+          bool   has_row_sum,
+          bool   has_bias>
 class Ime2Mmt4dQuantizeHpTest : public ::testing::TestWithParam<std::tuple<int64_t, int64_t, int64_t>> {
   protected:
     void SetUp() override {
@@ -126,13 +127,16 @@ class Ime2Mmt4dQuantizeHpTest : public ::testing::TestWithParam<std::tuple<int64
         core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
 
         // Get kernel functions
-        auto self_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function(
-            core_info_ime2.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb },
-            blockwise_output, epilogue_type);
+        using Lhs = ConstPackedPtr<lhs_type, Tile2D<kernel_block::mb, kernel_block::kb>>;
+        using Rhs = ConstPackedPtr<rhs_type, Tile2D<kernel_block::nb, kernel_block::kb>>;
+        using Out =
+            std::conditional_t<blockwise_output, PackedPtr<out_type, Tile2D<kernel_block::mb, kernel_block::nb>>,
+                               PackedPtr<out_type, Tile2D<1, 1>>>;
+        auto self_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(
+            core_info_ime2.arch_info.value, epilogue_type);
 
-        auto ref_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function(
-            core_info_scalar.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb },
-            blockwise_output, epilogue_type);
+        auto ref_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(
+            core_info_scalar.arch_info.value, epilogue_type);
 
         // Execute reference and target implementations
         ref_func(lhs_tensor_values.data(), lhs_offset, lhs_stride, rhs_tensor_values.data(), rhs_offset, rhs_stride,
@@ -222,11 +226,9 @@ std::string ime2_generate_mmt4d_quantize_hp_cases_name(
 /**
  * @brief Macro to register test suites with different configurations.
  *
- * Test coverage matrix (4 suites):
+ * Test coverage matrix (2 suites):
  * - Suite 1: bias enabled, no row sum, standard requant epilogue (r0_b1)
  * - Suite 2: both bias and row sum enabled, standard requant epilogue (r1_b1)
- * - Suite 3: no bias, no row sum, inplace add requant epilogue (r0_b0)
- * - Suite 4: both enabled, inplace add requant epilogue (r1_b1)
  */
 #define REGISTER_MMT4D_QUANTIZE_HP_TEST(NAME, LHS_TYPE, RHS_TYPE, OUT_TYPE, KERNEL_BLOCK, BLOCKWISE, EPILOGUE,        \
                                         ROWSUM_NULL, BIAS_NULL)                                                       \
@@ -256,28 +258,6 @@ REGISTER_MMT4D_QUANTIZE_HP_TEST(s8s8s8_m32n32k16_bias_rq_r1_b1,
                                 spe_kernel_block_m32n32k16,
                                 false,
                                 EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT,
-                                true,
-                                true);
-
-// Suite 3: No bias, no row sum, inplace add requantization epilogue
-REGISTER_MMT4D_QUANTIZE_HP_TEST(s8s8s8_m32n32k16_inplace_rq_r0_b0,
-                                int8_t,
-                                int8_t,
-                                int8_t,
-                                spe_kernel_block_m32n32k16,
-                                false,
-                                EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                                false,
-                                false);
-
-// Suite 4: Both bias and row sum enabled, inplace add requantization epilogue
-REGISTER_MMT4D_QUANTIZE_HP_TEST(s8s8s8_m32n32k16_inplace_rq_r1_b1,
-                                int8_t,
-                                int8_t,
-                                int8_t,
-                                spe_kernel_block_m32n32k16,
-                                false,
-                                EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
                                 true,
                                 true);
 

@@ -24,7 +24,8 @@ auto spe_mmt4d_add_v2(lhs_type lhs,
                       int64_t                  epilogue_n_offset,
                       void *                   epilogue) ->
     typename spe_mmt4d_add_signature<lhs_type, rhs_type, out_type, epilogue_type>::floating::direct::type {
-    using T              = typename out_type::raw_elem_t;
+    using T                      = typename out_type::raw_elem_t;
+    constexpr bool    transposed = is_col_major_tile<rhs_type>;
     constexpr int64_t mb = lhs_type::logical_tile_r, nb = rhs_type::logical_tile_r, kb = lhs_type::logical_tile_c;
     static_assert(kb == rhs_type::logical_tile_c, "MMT4D input K tiles must agree");
     static_assert(is_dense_tile<out_type>, "MMT4D add uses dense output");
@@ -36,8 +37,9 @@ auto spe_mmt4d_add_v2(lhs_type lhs,
     constexpr bool half_bias = has_epilogue_flag<epilogue_type, spe_epilogue_type::HP_ADD_BIAS>();
     constexpr bool add_bias  = half_bias || has_epilogue_flag<epilogue_type, spe_epilogue_type::ADD_BIAS>();
     constexpr bool clip      = has_epilogue_flag<epilogue_type, spe_epilogue_type::MinMaxClip>();
+    using Multiplier         = std::conditional_t<transposed, double, float>;
 #if defined(FP_FAST_FMAF) || (defined(__riscv_flen) && __riscv_flen >= 32)
-    constexpr bool use_fma = std::is_same_v<T, float>;
+    constexpr bool use_fma = std::is_same_v<T, float> && !transposed;
 #else
     constexpr bool use_fma = false;
 #endif
@@ -61,26 +63,65 @@ auto spe_mmt4d_add_v2(lhs_type lhs,
                     float value = 0.f;
                     for (int64_t ki = 0; ki < kc; ++ki) {
                         const T * x = byte_offset(a, ki * lhs_stride[1]) + i * kb;
-                        const T * y = byte_offset(b, ki * rhs_stride[1]) + j * kb;
+                        const T * y = byte_offset(b, ki * rhs_stride[1]);
                         for (int64_t t = 0; t < kb; ++t) {
+                            const float      lhs_value = x[t];
+                            const Multiplier rhs_value = y[transposed ? t * nb + j : j * kb + t];
                             if constexpr (use_fma) {
-                                value = std::fma(static_cast<float>(x[t]), static_cast<float>(y[t]), value);
+                                value = std::fma(lhs_value, static_cast<float>(rhs_value), value);
                             } else {
-                                value += static_cast<float>(x[t]) * static_cast<float>(y[t]);
+                                value += lhs_value * rhs_value;
                             }
                         }
                     }
-                    if (bias) {
-                        value += half_bias ? static_cast<float>(static_cast<const _spe_fp16_ *>(bias)[j]) :
-                                             static_cast<const float *>(bias)[j];
+                    if constexpr (std::is_same_v<T, _spe_fp16_>) {
+                        _spe_fp16_ clipped;
+                        if constexpr (half_bias) {
+                            clipped = static_cast<_spe_fp16_>(value);
+                            if (bias) {
+                                const _spe_fp16_ b_val = static_cast<const _spe_fp16_ *>(bias)[j];
+#if defined(__riscv) && defined(__riscv_zfh)
+                                clipped = clipped + b_val;
+#else
+                                clipped =
+                                    static_cast<_spe_fp16_>(static_cast<float>(clipped) + static_cast<float>(b_val));
+#endif
+                            }
+                        } else {
+                            if (bias) {
+                                value += static_cast<const float *>(bias)[j];
+                            }
+                            clipped = static_cast<_spe_fp16_>(value);
+                        }
+                        if (clip) {
+                            const _spe_fp16_ lo = static_cast<_spe_fp16_>(
+                                params ? params->parameters.MinMaxClip.f_min_value : numeric_limits_min<T>());
+                            const _spe_fp16_ hi = static_cast<_spe_fp16_>(
+                                params ? params->parameters.MinMaxClip.f_max_value : numeric_limits_max<T>());
+                            const float f_val = static_cast<float>(clipped);
+                            const float f_lo  = static_cast<float>(lo);
+                            const float f_hi  = static_cast<float>(hi);
+                            clipped           = static_cast<_spe_fp16_>(std::min(std::max(f_val, f_lo), f_hi));
+                        }
+#if defined(__riscv) && defined(__riscv_zfh)
+                        out_row[j] = clipped + res_row[j];
+#else
+                        out_row[j] =
+                            static_cast<_spe_fp16_>(static_cast<float>(clipped) + static_cast<float>(res_row[j]));
+#endif
+                    } else {
+                        if (bias) {
+                            value += static_cast<const float *>(bias)[j];
+                        }
+                        if (clip) {
+                            const float lo =
+                                params ? params->parameters.MinMaxClip.f_min_value : numeric_limits_min<T>();
+                            const float hi =
+                                params ? params->parameters.MinMaxClip.f_max_value : numeric_limits_max<T>();
+                            value = std::min(std::max(value, lo), hi);
+                        }
+                        out_row[j] = value + res_row[j];
                     }
-                    value += static_cast<float>(res_row[j]);
-                    if (clip) {
-                        const float lo = params ? params->parameters.MinMaxClip.f_min_value : numeric_limits_min<T>();
-                        const float hi = params ? params->parameters.MinMaxClip.f_max_value : numeric_limits_max<T>();
-                        value          = std::min(std::max(value, lo), hi);
-                    }
-                    out_row[j] = static_cast<T>(value);
                 }
             }
         }
@@ -102,6 +143,46 @@ spe_mmt4d_add_function_def get_spe_mmt4d_add_function_v2(uint64_t /*march*/,
               scalar::spe_mmt4d_add_v2<
                   ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
                   PackedPtr<_spe_fp16_, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP>> },
+        { typeid(std::tuple<
+              ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
+              PackedPtr<_spe_fp16_, Tile2D<1, 1>>>),
+          EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP,
+          &spe_mmt4d_add_entry_v2<
+              ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
+              PackedPtr<_spe_fp16_, Tile2D<1, 1>>,
+              scalar::spe_mmt4d_add_v2<
+                  ConstPackedPtr<_spe_fp16_, Tile2D<16, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D<32, 8>>,
+                  PackedPtr<_spe_fp16_, Tile2D<1, 1>>, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP>> },
+        { typeid(std::tuple<
+              ConstPackedPtr<_spe_fp16_, Tile2D<8, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D_T<16, 8>>,
+              PackedPtr<_spe_fp16_, Tile2D<1, 1>>>),
+          EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
+          &spe_mmt4d_add_entry_v2<
+              ConstPackedPtr<_spe_fp16_, Tile2D<8, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D_T<16, 8>>,
+              PackedPtr<_spe_fp16_, Tile2D<1, 1>>,
+              scalar::spe_mmt4d_add_v2<
+                  ConstPackedPtr<_spe_fp16_, Tile2D<8, 8>>, ConstPackedPtr<_spe_fp16_, Tile2D_T<16, 8>>,
+                  PackedPtr<_spe_fp16_, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP>> },
+        { typeid(std::tuple<
+              ConstPackedPtr<float, Tile2D<8, 8>>, ConstPackedPtr<float, Tile2D_T<16, 8>>,
+              PackedPtr<float, Tile2D<1, 1>>>),
+          EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
+          &spe_mmt4d_add_entry_v2<
+              ConstPackedPtr<float, Tile2D<8, 8>>, ConstPackedPtr<float, Tile2D_T<16, 8>>,
+              PackedPtr<float, Tile2D<1, 1>>,
+              scalar::spe_mmt4d_add_v2<
+                  ConstPackedPtr<float, Tile2D<8, 8>>, ConstPackedPtr<float, Tile2D_T<16, 8>>,
+                  PackedPtr<float, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP>> },
+        { typeid(std::tuple<
+              ConstPackedPtr<float, Tile2D<8, 8>>, ConstPackedPtr<float, Tile2D_T<32, 8>>,
+              PackedPtr<float, Tile2D<1, 1>>>),
+          EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
+          &spe_mmt4d_add_entry_v2<
+              ConstPackedPtr<float, Tile2D<8, 8>>, ConstPackedPtr<float, Tile2D_T<32, 8>>,
+              PackedPtr<float, Tile2D<1, 1>>,
+              scalar::spe_mmt4d_add_v2<
+                  ConstPackedPtr<float, Tile2D<8, 8>>, ConstPackedPtr<float, Tile2D_T<32, 8>>,
+                  PackedPtr<float, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP>> },
     };
     // clang-format on
     for (const auto & [types, epi, func] : func_table) {

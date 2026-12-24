@@ -95,9 +95,9 @@ using spe_binary_function_def = std::function<void(void *  lhs,
                                                    int64_t lhs_size,
                                                    int64_t rhs_size,
                                                    int64_t out_size)>;
-#define OP_DECL_BINARY                                                                                                \
-    template <typename lhs_type, typename rhs_type, typename out_type, spe_binary_op op, bool vector_scalar>          \
-    void spe_binary(MEMREF_ARGDEF_STRIDEN(lhs_type, lhs, 1), MEMREF_ARGDEF_STRIDEN(rhs_type, rhs, 1),                 \
+#define OP_DECL_BINARY                                                                                       \
+    template <typename lhs_type, typename rhs_type, typename out_type, spe_binary_op op, bool vector_scalar> \
+    void spe_binary(MEMREF_ARGDEF_STRIDEN(lhs_type, lhs, 1), MEMREF_ARGDEF_STRIDEN(rhs_type, rhs, 1),        \
                     MEMREF_ARGDEF_STRIDEN(out_type, out, 1), int64_t lhs_size, int64_t rhs_size, int64_t out_size);
 
 #define GET_OP_DECL_BINARY                                                                                            \
@@ -118,14 +118,14 @@ using spe_binary_2d_function_def = std::function<void(void *                    
                                                       int64_t                        n,
                                                       int64_t                        c)>;
 
-#define OP_DECL_BINARY_2D                                                                                             \
-    template <typename lhs_type, typename rhs_type, typename out_type, spe_binary_op op>                              \
-    void spe_binary_2d(MEMREF_ARGDEF_STRIDEN_CXX(lhs_type, lhs, 2), MEMREF_ARGDEF_STRIDEN_CXX(rhs_type, rhs, 1),      \
+#define OP_DECL_BINARY_2D                                                                                        \
+    template <typename lhs_type, typename rhs_type, typename out_type, spe_binary_op op>                         \
+    void spe_binary_2d(MEMREF_ARGDEF_STRIDEN_CXX(lhs_type, lhs, 2), MEMREF_ARGDEF_STRIDEN_CXX(rhs_type, rhs, 1), \
                        MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t n, int64_t c);
 
-#define GET_OP_DECL_BINARY_2D                                                                                         \
-    spe_binary_2d_function_def get_spe_binary_2d_function(const uint64_t march, const std::type_info & lhs_type,      \
-                                                          const std::type_info & rhs_type,                            \
+#define GET_OP_DECL_BINARY_2D                                                                                    \
+    spe_binary_2d_function_def get_spe_binary_2d_function(const uint64_t march, const std::type_info & lhs_type, \
+                                                          const std::type_info & rhs_type,                       \
                                                           const std::type_info & out_type, const spe_binary_op op);
 
 // binary_quantize
@@ -245,11 +245,11 @@ using spe_quantize_function_def = std::function<void(void *                     
     template <typename in_type, typename out_type>                                                              \
     void spe_quantize(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), MEMREF_ARGDEF_STRIDEN_CXX(out_type, scale, 1), \
                       MEMREF_ARGDEF_STRIDEN_CXX(in_type, zp, 1), MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2),   \
-                      int64_t n, int64_t c); \
-    template <typename in_type, typename scale_type, typename out_type> \
-    void spe_quantize_with_scale_type(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2), \
-                                      MEMREF_ARGDEF_STRIDEN_CXX(scale_type, scale, 1), \
-                                      MEMREF_ARGDEF_STRIDEN_CXX(out_type, zp, 1), \
+                      int64_t n, int64_t c);                                                                    \
+    template <typename in_type, typename scale_type, typename out_type>                                         \
+    void spe_quantize_with_scale_type(MEMREF_ARGDEF_STRIDEN_CXX(in_type, in, 2),                                \
+                                      MEMREF_ARGDEF_STRIDEN_CXX(scale_type, scale, 1),                          \
+                                      MEMREF_ARGDEF_STRIDEN_CXX(out_type, zp, 1),                               \
                                       MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 2), int64_t n, int64_t c);
 
 #define GET_OP_DECL_QUANTIZE                                                                                  \
@@ -907,15 +907,14 @@ using spe_layernorm_cn_function_def = std::function<void(void *  in,
                                                          int64_t c,
                                                          float   epsilon)>;
 
-#define OP_DECL_LAYERNORM_CN                                                                                       \
-    template <typename in_type>                                                                                    \
-    void spe_layernorm_cn(void * in, int64_t in_offset, int64_t in_stride, void * gamma, int64_t gamma_offset,     \
-                          void * beta, int64_t beta_offset, void * out, int64_t out_offset, int64_t out_stride,    \
+#define OP_DECL_LAYERNORM_CN                                                                                    \
+    template <typename in_type>                                                                                 \
+    void spe_layernorm_cn(void * in, int64_t in_offset, int64_t in_stride, void * gamma, int64_t gamma_offset,  \
+                          void * beta, int64_t beta_offset, void * out, int64_t out_offset, int64_t out_stride, \
                           int64_t n, int64_t c, float epsilon);
 
-#define GET_OP_DECL_LAYERNORM_CN                                                       \
-    spe_layernorm_cn_function_def get_spe_layernorm_cn_function(const uint64_t march,  \
-                                                               const std::type_info & datatype);
+#define GET_OP_DECL_LAYERNORM_CN \
+    spe_layernorm_cn_function_def get_spe_layernorm_cn_function(const uint64_t march, const std::type_info & datatype);
 
 // layernorm_nc
 using spe_layernorm_nc_function_def = std::function<void(void *  in,
@@ -963,12 +962,13 @@ using spe_skip_layernorm_nc_function_def = std::function<void(void *  in,
                                                               float * mean_out,
                                                               float * inv_mean_square_out)>;
 
-#define OP_DECL_SKIP_LAYERNORM_NC                                                                                        \
-    template <typename in_type, bool simplified>                                                                         \
-    void spe_skip_layernorm_nc(void * in, int64_t in_offset, void * skip_in, int64_t skip_in_offset, void * gamma,       \
-                               int64_t gamma_offset, void * beta, int64_t beta_offset, void * bias, int64_t bias_offset, \
-                               void * out, int64_t out_offset, void * skip_out, int64_t skip_out_offset, int64_t n,      \
-                               int64_t c, float epsilon, float * mean_out, float * inv_mean_square_out);
+#define OP_DECL_SKIP_LAYERNORM_NC                                                                                  \
+    template <typename in_type, bool simplified>                                                                   \
+    void spe_skip_layernorm_nc(void * in, int64_t in_offset, void * skip_in, int64_t skip_in_offset, void * gamma, \
+                               int64_t gamma_offset, void * beta, int64_t beta_offset, void * bias,                \
+                               int64_t bias_offset, void * out, int64_t out_offset, void * skip_out,               \
+                               int64_t skip_out_offset, int64_t n, int64_t c, float epsilon, float * mean_out,     \
+                               float * inv_mean_square_out);
 
 #define GET_OP_DECL_SKIP_LAYERNORM_NC                                      \
     spe_skip_layernorm_nc_function_def get_spe_skip_layernorm_nc_function( \
@@ -1187,51 +1187,6 @@ using spe_im2col_pack_2d_function_def = std::function<void(void *               
                                                            int64_t                        output_count,
                                                            void *                         pad_raw)>;
 
-#define OP_DECL_IM2COL_PACK_2D                                                                                  \
-    template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t kb, size_t kernel_h,         \
-              size_t kernel_w, size_t stride_h, size_t stride_w, size_t dilation_h, size_t dilation_w>          \
-    void spe_im2col_pack_2d(                                                                                    \
-        void * in, int64_t in_offset, const std::array<int64_t, 2> & in_stride, void * out, int64_t out_offset, \
-        const std::array<int64_t, 2> & out_stride, const int64_t * input_shape, const int64_t * output_shape,   \
-        int64_t pad_left, int64_t pad_right, int64_t pad_top, int64_t pad_bottom, int64_t output_start,         \
-        int64_t output_count, void * pad_raw);
-
-#define GET_OP_DECL_IM2COL_PACK_2D                                                                              \
-    spe_im2col_pack_2d_function_def get_spe_im2col_pack_2d_function(                                            \
-        const uint64_t march, const size_t in_element_bytes, const size_t out_element_bytes, const size_t mb,   \
-        const size_t kb, const std::array<int, 2> expand_kernel_shape, const std::array<int, 2> format_strides, \
-        const std::array<int, 2> format_dilations);
-
-// patch_embedding_pack_3d
-using spe_patch_embedding_pack_3d_function_def = std::function<void(
-    void *                         in,
-    int64_t                        in_offset,
-    const std::array<int64_t, 3> & in_stride,
-    void *                         out,
-    int64_t                        out_offset,
-    const std::array<int64_t, 4> & out_stride,
-    const int64_t *                input_shape,
-    const int64_t *                output_shape,
-    int64_t                        mc_start,
-    int64_t                        mc_count,
-    int64_t                        token_total,
-    void *                         pad_raw
-)>;
-
-#define OP_DECL_PATCH_EMBEDDING_PACK_3D                                                                         \
-    template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, size_t kernel_h,         \
-              size_t kernel_w, size_t stride_h, size_t stride_w, size_t dilation_h, size_t dilation_w>          \
-    void spe_patch_embedding_pack_3d(void * in, int64_t in_offset, const std::array<int64_t, 3> & in_stride,    \
-                                     void * out, int64_t out_offset, const std::array<int64_t, 4> & out_stride, \
-                                     const int64_t * input_shape, const int64_t * output_shape,                 \
-                                     int64_t mc_start, int64_t mc_count, int64_t token_total, void * pad_raw);
-
-#define GET_OP_DECL_PATCH_EMBEDDING_PACK_3D                                                                     \
-    spe_patch_embedding_pack_3d_function_def get_spe_patch_embedding_pack_3d_function(                          \
-        const uint64_t march, const size_t in_element_bytes, const size_t out_element_bytes, const size_t mb,   \
-        const size_t nb, const std::array<int, 2> expand_kernel_shape, const std::array<int, 2> format_strides, \
-        const std::array<int, 2> format_dilations, const std::array<int, 4> expand_pad);
-
 // patch_embedding_pack_3d_v2
 // token_offsets contains uint32 byte offsets relative to in + in_offset. The
 // token order in this MemRef is also the output token order.
@@ -1287,10 +1242,10 @@ using spe_col2im_nwc_function_def = std::function<void(  //
                         int64_t output_count, void * data_im_raw, const void * padding_value_raw,              \
                         void * epilogue_raw);
 
-#define GET_OP_DECL_COL2IM_NWC                                                                                 \
-    spe_col2im_nwc_function_def get_spe_col2im_nwc_function(                                                   \
-        const uint64_t march, const std::type_info & in_type, const std::type_info & out_type,                 \
-        const size_t rank, size_t epilogue_type)
+#define GET_OP_DECL_COL2IM_NWC                                                                                    \
+    spe_col2im_nwc_function_def get_spe_col2im_nwc_function(const uint64_t march, const std::type_info & in_type, \
+                                                            const std::type_info & out_type, const size_t rank,   \
+                                                            size_t epilogue_type)
 
 // pack
 using spe_pack_function_def = std::function<void(void *                         in,
@@ -1302,18 +1257,6 @@ using spe_pack_function_def = std::function<void(void *                         
                                                  const std::array<int64_t, 2> & in_size,
                                                  const std::array<int64_t, 4> & out_size,
                                                  void *                         pad_raw)>;
-
-#define OP_DECL_PACK                                                                                    \
-    template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, bool perm_inner, \
-              bool perm_outer>                                                                          \
-    void spe_pack(void * in, int64_t in_offset, const std::array<int64_t, 2> & in_stride, void * out,   \
-                  int64_t out_offset, const std::array<int64_t, 2> & out_stride,                        \
-                  const std::array<int64_t, 2> & in_size, const std::array<int64_t, 4> & out_size, void * pad_raw);
-
-#define GET_OP_DECL_PACK                                                                                          \
-    spe_pack_function_def get_spe_pack_function(const uint64_t march, const size_t in_element_bytes,              \
-                                                const size_t out_element_bytes, const size_t mb, const size_t nb, \
-                                                const bool perm_inner, const bool perm_outer);
 
 // pack for dnn 32x8 only
 using spe_pack_dnn_32x8_function_def = std::function<void(void *                         in,
@@ -1394,19 +1337,6 @@ using spe_pack_slide_function_def = std::function<void(void *                   
                                                        const std::array<int64_t, 2> & in_slide,
                                                        void *                         pad_raw)>;
 
-#define OP_DECL_PACK_SLIDE                                                                                  \
-    template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, bool perm_inner,     \
-              bool perm_outer>                                                                              \
-    void spe_pack_slide(void * in, int64_t in_offset, const std::array<int64_t, 2> & in_stride, void * out, \
-                        int64_t out_offset, const std::array<int64_t, 2> & out_stride,                      \
-                        const std::array<int64_t, 2> & in_size, const std::array<int64_t, 4> & out_size,    \
-                        const std::array<int64_t, 2> & in_slide, void * pad_raw);
-
-#define GET_OP_DECL_PACK_SLIDE                                                                                \
-    spe_pack_slide_function_def get_spe_pack_slide_function(                                                  \
-        const uint64_t march, const size_t in_element_bytes, const size_t out_element_bytes, const size_t mb, \
-        const size_t nb, const bool perm_inner, const bool perm_outer);
-
 // pack_slide_shuffle
 using spe_pack_slide_shuffle_function_def = std::function<void(void *                         in,
                                                                int64_t                        in_offset,
@@ -1436,13 +1366,13 @@ using spe_pack_slide_shuffle_function_def = std::function<void(void *           
 // physical out_size is [nc,kc,nb/2,kb], with shuffle_2 represented by the
 // low/high nibble of each output byte.
 using spe_shuffle_pack_x4_function_def = std::function<void(void *                         in,
-                                                           int64_t                        in_offset,
-                                                           const std::array<int64_t, 2> & in_stride,
-                                                           void *                         out,
-                                                           int64_t                        out_offset,
-                                                           const std::array<int64_t, 2> & out_stride,
-                                                           const std::array<int64_t, 2> & in_size,
-                                                           const std::array<int64_t, 4> & out_size)>;
+                                                            int64_t                        in_offset,
+                                                            const std::array<int64_t, 2> & in_stride,
+                                                            void *                         out,
+                                                            int64_t                        out_offset,
+                                                            const std::array<int64_t, 2> & out_stride,
+                                                            const std::array<int64_t, 2> & in_size,
+                                                            const std::array<int64_t, 4> & out_size)>;
 
 #define OP_DECL_SHUFFLE_PACK_X4                                                                                  \
     template <size_t nb, size_t kb>                                                                              \
@@ -1450,8 +1380,8 @@ using spe_shuffle_pack_x4_function_def = std::function<void(void *              
                              int64_t out_offset, const std::array<int64_t, 2> & out_stride,                      \
                              const std::array<int64_t, 2> & in_size, const std::array<int64_t, 4> & out_size);
 
-#define GET_OP_DECL_SHUFFLE_PACK_X4                                                                              \
-    spe_shuffle_pack_x4_function_def get_spe_shuffle_pack_x4_function(const uint64_t march, const size_t nb,     \
+#define GET_OP_DECL_SHUFFLE_PACK_X4                                                                          \
+    spe_shuffle_pack_x4_function_def get_spe_shuffle_pack_x4_function(const uint64_t march, const size_t nb, \
                                                                       const size_t kb);
 
 // direct_conv2d
@@ -1560,7 +1490,7 @@ using spe_direct_conv1d_quantize_channel_function_def =
         const std::type_info & out_dtype, std::array<int, 3> kernel_block, size_t kernel_w, size_t epilogue_type);
 
 //mmt4d
-using spe_mmt4d_function_def = std::function<void(void *                         lhs,
+using spe_mmt4d_function_def          = std::function<void(void *                         lhs,
                                                   int64_t                        lhs_offset,
                                                   const std::array<int64_t, 2> & lhs_stride,
                                                   void *                         rhs,
@@ -1575,51 +1505,8 @@ using spe_mmt4d_function_def = std::function<void(void *                        
                                                   int64_t                        m_start,
                                                   int64_t                        n_start,
                                                   void *                         epilogue)>;
-#define OP_DECL_MMT4D                                                                                                \
-    template <typename lhs_type, typename rhs_type, typename out_type, typename kernel_block, bool blockwise_output, \
-              size_t epilogue_type>                                                                                  \
-    void spe_mmt4d(void * lhs, int64_t lhs_offset, const std::array<int64_t, 2> & lhs_stride, void * rhs,            \
-                   int64_t rhs_offset, const std::array<int64_t, 2> & rhs_stride, void * out, int64_t out_offset,    \
-                   const std::array<int64_t, 2> & out_stride, int64_t m, int64_t n, int64_t k, int64_t m_start,      \
-                   int64_t n_start, void * epilogue);
-
-#define GET_OP_DECL_MMT4D                                                                                           \
-    spe_mmt4d_function_def get_spe_mmt4d_function(const uint64_t march, const std::type_info & lhs_type,            \
-                                                  const std::type_info & rhs_type, const std::type_info & out_type, \
-                                                  std::array<int, 3> kernel_block, bool blockwise_output,           \
-                                                  size_t epilogue_type);
-
 //mmt4d_quantize
 using spe_mmt4d_quantize_function_def = spe_mmt4d_function_def;
-#define OP_DECL_MMT4D_QUANTIZE                                                                                       \
-    template <typename lhs_type, typename rhs_type, typename out_type, typename kernel_block, bool blockwise_output, \
-              size_t epilogue_type>                                                                                  \
-    void spe_mmt4d_quantize(void * lhs, int64_t lhs_offset, const std::array<int64_t, 2> & lhs_stride, void * rhs,   \
-                            int64_t rhs_offset, const std::array<int64_t, 2> & rhs_stride, void * out,               \
-                            int64_t out_offset, const std::array<int64_t, 2> & out_stride, int64_t m, int64_t n,     \
-                            int64_t k, int64_t m_start, int64_t n_start, void * epilogue);
-
-#define GET_OP_DECL_MMT4D_QUANTIZE                                                               \
-    spe_mmt4d_quantize_function_def get_spe_mmt4d_quantize_function(                             \
-        const uint64_t march, const std::type_info & lhs_type, const std::type_info & rhs_type,  \
-        const std::type_info & out_type, std::array<int, 3> kernel_block, bool blockwise_output, \
-        size_t epilogue_type);
-
-//mmt4d_transb
-using spe_mmt4d_transb_function_def = spe_mmt4d_function_def;
-#define OP_DECL_MMT4D_TRANSB                                                                                         \
-    template <typename lhs_type, typename rhs_type, typename out_type, typename kernel_block, bool blockwise_output, \
-              size_t epilogue_type>                                                                                  \
-    void spe_mmt4d_transb(void * lhs, int64_t lhs_offset, const std::array<int64_t, 2> & lhs_stride, void * rhs,     \
-                          int64_t rhs_offset, const std::array<int64_t, 2> & rhs_stride, void * out,                 \
-                          int64_t out_offset, const std::array<int64_t, 2> & out_stride, int64_t m, int64_t n,       \
-                          int64_t k, int64_t m_start, int64_t n_start, void * epilogue);
-
-#define GET_OP_DECL_MMT4D_TRANSB                                                                 \
-    spe_mmt4d_transb_function_def get_spe_mmt4d_transb_function(                                 \
-        const uint64_t march, const std::type_info & lhs_type, const std::type_info & rhs_type,  \
-        const std::type_info & out_type, std::array<int, 3> kernel_block, bool blockwise_output, \
-        size_t epilogue_type);
 
 //mmt4d_repack_quantize
 using spe_mmt4d_repack_quantize_function_def = spe_mmt4d_function_def;

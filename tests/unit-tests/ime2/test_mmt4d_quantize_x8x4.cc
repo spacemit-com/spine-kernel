@@ -9,6 +9,7 @@
 #include <tuple>
 #include <vector>
 
+#include "spe_kernel_cxx_v2.h"
 #include "test_utils.h"
 
 namespace mlir::speir::spekernel::test {
@@ -171,11 +172,11 @@ void run_x8x4_case(const X8X4Case & test_case) {
     const std::array<int64_t, 2> rhs_stride = { kc * kRhsTileBytes, kRhsTileBytes };
     const std::array<int64_t, 2> out_stride = { kMb * nc * kNb, nc * kNb };
 
-    auto ime2_func = get_spe_mmt4d_quantize_function(ime2_core_info().arch_info.value, typeid(int8_t), typeid(int4x2_t),
-                                                     typeid(int8_t), { kMb, kNb, kKb }, false, kEpilogue);
-    auto scalar_func =
-        get_spe_mmt4d_quantize_function(SpineCoreInfo().arch_info.value, typeid(int8_t), typeid(int4x2_t),
-                                        typeid(int8_t), { kMb, kNb, kKb }, false, kEpilogue);
+    using Lhs        = ConstPackedPtr<int8_t, Tile2D<16, 16>>;
+    using Rhs        = ConstPackedPtr<int4x2_t, Tile2D<16, 16>, RowMajor, alignof(int4x2_t), Axis::R>;
+    using Out        = PackedPtr<int8_t, Tile2D<1, 1>>;
+    auto ime2_func   = get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(ime2_core_info().arch_info.value, kEpilogue);
+    auto scalar_func = get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(SpineCoreInfo().arch_info.value, kEpilogue);
     ASSERT_TRUE(ime2_func);
     ASSERT_TRUE(scalar_func);
 

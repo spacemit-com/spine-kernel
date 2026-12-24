@@ -13,8 +13,7 @@
  * - Kernel blocks: m4n16k8, m8n16k8, m8n8k8, m16n8k8
  * - Data types: s8s8s8, s8s8s32, s8s8f32, s8s8f16, u8u8u8, u8u8f32
  * - Epilogue types: NONE, ADD_BIAS_MINMAXCLIP_REQUANT, ADD_BIAS_MINMAXCLIP_DEQUANT,
- *   ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT, HP_ADD_BIAS_MINMAXCLIP_REQUANT,
- *   HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT
+ *   HP_ADD_BIAS_MINMAXCLIP_REQUANT
  * - Test configurations:
  *   * r0_b0: no row_sum, no bias (baseline)
  *   * r0_b1: no row_sum, with bias
@@ -143,13 +142,16 @@ class Ime1Mmt4dQuantizeTest : public ::testing::TestWithParam<std::tuple<int64_t
         auto core_info_scalar                                      = SpineCoreInfo();
         core_info_scalar.arch_info.fields.core_ext_info.fields.rvv = 0;
         core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
-        auto self_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function(
-            core_info_ime1.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb },
-            blockwise_output, epilogue_type);
+        using Lhs = ConstPackedPtr<lhs_type, Tile2D<kernel_block::mb, kernel_block::kb>>;
+        using Rhs = ConstPackedPtr<rhs_type, Tile2D<kernel_block::nb, kernel_block::kb>>;
+        using Out =
+            std::conditional_t<blockwise_output, PackedPtr<out_type, Tile2D<kernel_block::mb, kernel_block::nb>>,
+                               PackedPtr<out_type, Tile2D<1, 1>>>;
+        auto self_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(
+            core_info_ime1.arch_info.value, epilogue_type);
 
-        auto ref_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function(
-            core_info_scalar.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type), { mb, nb, kb },
-            blockwise_output, epilogue_type);
+        auto ref_func = mlir::speir::spekernel::get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(
+            core_info_scalar.arch_info.value, epilogue_type);
         ASSERT_TRUE(ref_func);
         ASSERT_TRUE(self_func);
         ref_func(lhs_tensor_values.data(), lhs_offset, lhs_stride, rhs_tensor_values.data(), rhs_offset, rhs_stride,
@@ -161,9 +163,8 @@ class Ime1Mmt4dQuantizeTest : public ::testing::TestWithParam<std::tuple<int64_t
 };
 
 template <size_t flags> void CheckRequantChannelPanels() {
-    constexpr bool hp      = has_epilogue_flag<flags, spe_epilogue_type::HP_REQUANT>();
-    constexpr bool inplace = has_epilogue_flag<flags, spe_epilogue_type::InplaceADD>();
-    using Param            = EpilogueScaleType<flags>;
+    constexpr bool hp    = has_epilogue_flag<flags, spe_epilogue_type::HP_REQUANT>();
+    using Param          = EpilogueScaleType<flags>;
     constexpr int64_t mb = 8, nb = 16, kb = 8, m = mb + 1, n = 2 * nb + 3;
     using Lhs                   = ConstPackedPtr<int8_t, Tile2D<mb, kb>>;
     using Rhs                   = ConstPackedPtr<int8_t, Tile2D<nb, kb>>;
@@ -197,12 +198,6 @@ template <size_t flags> void CheckRequantChannelPanels() {
     epilogue.parameters.AddBias.bias_stride_0            = metadata_pitch * sizeof(Param);
     epilogue.parameters.MinMaxClip.min_value             = -128;
     epilogue.parameters.MinMaxClip.max_value             = 127;
-    if constexpr (inplace) {
-        epilogue.parameters.MinMaxClip.f_min_value    = 0.f;
-        epilogue.parameters.MinMaxClip.f_max_value    = 32.f;
-        epilogue.parameters.InplaceAddOrMul.rhs_scale = .5f;
-        epilogue.parameters.InplaceAddOrMul.out_scale = 2.f;
-    }
     for (bool with_bias : { true, false }) {
         epilogue.parameters.AddBias.bias = with_bias ? reinterpret_cast<float *>(bias.data()) : nullptr;
         std::array<int8_t, 2 * block_pitch + 8> output{};
@@ -213,12 +208,7 @@ template <size_t flags> void CheckRequantChannelPanels() {
                 const int  dot   = (i + 1) * (j % 4 + 1);
                 const int  conv  = (dot + (hp ? 0 : i % 3 + 1 + j % 3)) * (j % 2 + 1) + (with_bias ? j % 5 + 1 : 0);
                 const auto index = origin + i / mb * block_pitch - i % mb * row_pitch + j;
-                if constexpr (inplace) {
-                    output[index]   = static_cast<int8_t>(i - j);
-                    expected[index] = 2 * std::clamp(conv, 0, 32) + output[index];
-                } else {
-                    expected[index] = conv;
-                }
+                expected[index]  = conv;
             }
         }
         ime1::spe_mmt4d_quantize_v2<Lhs, Rhs, Out, flags>(Lhs(lhs.data()), { lhs_pitch, mb * kb }, Rhs(rhs.data()),
@@ -233,10 +223,6 @@ TEST(Ime1Mmt4dQuantize, V2RequantPitchedPanelsAndOptionalBias) {
     CheckRequantChannelPanels<EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT>();
 }
 
-TEST(Ime1Mmt4dQuantize, V2OrdinaryInplaceAddReadsPitchedResidualAfterConvClip) {
-    CheckRequantChannelPanels<EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT>();
-}
-
 // A distinct ABI test: offsets, independent tile/row pitches, epilogue starts,
 // and writes outside logical M/N are not covered by the contiguous cases above.
 TEST(Ime1Mmt4dQuantize, F16DequantPreservesPitchedBuffersAndEpilogueStarts) {
@@ -247,15 +233,16 @@ TEST(Ime1Mmt4dQuantize, F16DequantPreservesPitchedBuffersAndEpilogueStarts) {
     SpineArchInfoDef  arch{};
     arch.fields.vector_info              = __riscv_vlenb();
     arch.fields.core_ext_info.fields.ime = SPE_ARCH_IME1;
-    auto kernel = get_spe_mmt4d_quantize_function(arch.value, typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_),
-                                                  { mb, nb, kb }, false, flags);
+    using Lhs                            = ConstPackedPtr<int8_t, Tile2D<mb, kb>>;
+    using Rhs                            = ConstPackedPtr<int8_t, Tile2D<nb, kb>>;
+    using Out                            = PackedPtr<_spe_fp16_, Tile2D<1, 1>>;
+    auto kernel                          = get_spe_mmt4d_quantize_function_v2<Lhs, Rhs, Out>(arch.value, flags);
     ASSERT_TRUE(kernel);
 #if defined(__riscv_vector)
-    using Function =
-        decltype(&ime1::spe_mmt4d_quantize<int8_t, int8_t, _spe_fp16_, spe_kernel_block_m8n16k8, false, flags>);
+    using Function = decltype(&spe_mmt4d_entry_v2<Lhs, Rhs, Out, ime1::spe_mmt4d_quantize_v2<Lhs, Rhs, Out, flags>>);
     ASSERT_NE(kernel.target<Function>(), nullptr);
     EXPECT_EQ(*kernel.target<Function>(),
-              (&ime1::spe_mmt4d_quantize<int8_t, int8_t, _spe_fp16_, spe_kernel_block_m8n16k8, false, flags>) );
+              (&spe_mmt4d_entry_v2<Lhs, Rhs, Out, ime1::spe_mmt4d_quantize_v2<Lhs, Rhs, Out, flags>>) );
 #endif
     bool distinguishes_half_parameters = false;
     for (const auto & geometry : std::vector<std::array<int64_t, 3>>{
@@ -450,16 +437,6 @@ REGISTER_MMT4D_QUANTIZE_TEST(s8s8s8_m8n16k8_exact_hp_bias_clip_rq_r0_b0,
                              false,
                              false);
 
-REGISTER_MMT4D_QUANTIZE_TEST(s8s8s8_m8n16k8_exact_hp_bias_clip_inplace_add_rq_r0_b0,
-                             int8_t,
-                             int8_t,
-                             int8_t,
-                             spe_kernel_block_m8n16k8,
-                             false,
-                             EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                             false,
-                             false);
-
 REGISTER_MMT4D_QUANTIZE_TEST(s8s8s8_m8n16k8_exact_bias_clip_rq_r0_b0,
                              int8_t,
                              int8_t,
@@ -639,16 +616,6 @@ REGISTER_MMT4D_QUANTIZE_TEST(s8s8s8_m8n16k8_exact_hp_bias_clip_rq_r0_b1,
                              false,
                              true);
 
-REGISTER_MMT4D_QUANTIZE_TEST(s8s8s8_m8n16k8_exact_hp_bias_clip_inplace_add_rq_r0_b1,
-                             int8_t,
-                             int8_t,
-                             int8_t,
-                             spe_kernel_block_m8n16k8,
-                             false,
-                             EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                             false,
-                             true);
-
 REGISTER_MMT4D_QUANTIZE_TEST(s8s8s8_m8n16k8_exact_bias_clip_rq_r0_b1,
                              int8_t,
                              int8_t,
@@ -825,16 +792,6 @@ REGISTER_MMT4D_QUANTIZE_TEST(s8s8s8_m8n16k8_exact_hp_bias_clip_rq_r1_b1,
                              spe_kernel_block_m8n16k8,
                              false,
                              EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT,
-                             true,
-                             true);
-
-REGISTER_MMT4D_QUANTIZE_TEST(s8s8s8_m8n16k8_exact_hp_bias_clip_inplace_add_rq_r1_b1,
-                             int8_t,
-                             int8_t,
-                             int8_t,
-                             spe_kernel_block_m8n16k8,
-                             false,
-                             EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
                              true,
                              true);
 

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "spe_kernel_common_inner.h"
+#include "spe_kernel_common_inner_v2.h"
 #include <algorithm>
 
 namespace mlir::speir::spekernel::rvv {
@@ -725,8 +726,12 @@ static void pack_slide_x8(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, in, 2),
         return;
     }
     if (in_stride[1] != 1 || out_stride[1] != tile_bytes || slide[0] < 0 || slide[0] >= block || slide[1] != 0) {
-        scalar::spe_pack_slide<1, 1, block, block, false, false>(in, in_offset, in_stride, out, out_offset, out_stride,
-                                                                 in_size, out_size, slide, pad_raw);
+        scalar::spe_pack_slide_v2(ConstPackedPtr<std::array<std::byte, 1>, Tile2D<1, 1>>(
+                                      reinterpret_cast<const std::array<std::byte, 1> *>(byte_offset(in, in_offset))),
+                                  in_stride,
+                                  PackedPtr<std::array<std::byte, 1>, Tile2D<block, block>>(
+                                      reinterpret_cast<std::array<std::byte, 1> *>(byte_offset(out, out_offset))),
+                                  out_stride, in_size, { out_size[0], out_size[1] }, slide, pad_raw);
         return;
     }
     const int64_t rows    = std::min(in_size[0], out_size[0] * block - slide[0]);

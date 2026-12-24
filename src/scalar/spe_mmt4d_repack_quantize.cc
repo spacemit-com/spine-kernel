@@ -109,23 +109,6 @@ void spe_mmt4d_repack_quantize(MEMREF_ARGDEF_STRIDEN_CXX(lhs_type, lhs, 2),
                 }
             }
 
-            if constexpr (AnyBitSet<epilogue_type, static_cast<size_t>(spe_epilogue_type::InplaceADD)>::value) {
-                memset(output_temp, 0, sizeof(out_type) * mb * nb);
-                auto * out_blk = out_ptr + out_stride[1] * nc * src_nb_count;
-                for (int64_t mi_idx = 0; mi_idx < src_mb_count; mi_idx++, out_blk += out_stride[0]) {
-                    for (int64_t ni_idx = 0; ni_idx < src_nb_count; ni_idx++) {
-                        if (mi_idx * src_mb < valid_m && ni_idx * src_nb < valid_n) {
-                            auto * dst_blk = out_blk + ni_idx * out_stride[1];
-                            auto * src_blk = output_temp + (mi_idx * src_mb * nb + ni_idx * src_nb) * sizeof(out_type);
-                            for (int64_t mb_idx = 0; mb_idx < src_mb;
-                                 mb_idx++, dst_blk += src_nb * sizeof(out_type), src_blk += nb * sizeof(out_type)) {
-                                spe_memcpy(src_blk, dst_blk, src_nb * sizeof(out_type));
-                            }
-                        }
-                    }
-                }
-            }
-
             auto * temp_scale_data   = reinterpret_cast<EpilogueScaleType<epilogue_type> *>(temp_scale);
             auto * temp_col_sum_data = reinterpret_cast<int32_t *>(temp_col_sum);
             auto * temp_bias_data    = reinterpret_cast<EpilogueBiasType<epilogue_type> *>(temp_bias);
@@ -163,53 +146,6 @@ void spe_mmt4d_repack_quantize(MEMREF_ARGDEF_STRIDEN_CXX(lhs_type, lhs, 2),
                         out_val                           = std::min(out_val, (float) max_i);
                         output_temp[mi_idx * nb + ni_idx] = static_cast<out_type>(out_val);
 #endif
-                    } else if constexpr (epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT) {
-                        auto scale_val = temp_scale_data[ni_idx];
-                        auto bias_val  = bias ? temp_bias_data[ni_idx] : 0;
-                        out_val        = out_val * static_cast<float>(scale_val);
-#if defined(__riscv) && defined(__riscv_zfh)
-                        _spe_fp16_ out_val_f16            = (_spe_fp16_) out_val + bias_val;
-                        out_val_f16                       = std::max(out_val_f16, (_spe_fp16_) min_f);
-                        out_val_f16                       = std::min(out_val_f16, (_spe_fp16_) max_f);
-                        auto rhs_val                      = (_spe_fp16_) (output_temp[mi_idx * nb + ni_idx]);
-                        rhs_val                           = (_spe_fp16_) ((rhs_val - rhs_zero_point) * rhs_scale);
-                        out_val_f16                       = out_val_f16 + rhs_val;
-                        out_val_f16                       = (_spe_fp16_) (out_val_f16 * out_scale + out_zero_point);
-                        out_val_f16                       = (_spe_fp16_) std::nearbyintf((float) out_val_f16);
-                        out_val_f16                       = std::max(out_val_f16, (_spe_fp16_) numeric_min);
-                        out_val_f16                       = std::min(out_val_f16, (_spe_fp16_) numeric_max);
-                        output_temp[mi_idx * nb + ni_idx] = static_cast<out_type>(out_val_f16);
-#else
-                        out_val                           = out_val + (float) bias_val;
-                        out_val                           = std::max(out_val, min_f);
-                        out_val                           = std::min(out_val, max_f);
-                        auto rhs_val                      = (float) (output_temp[mi_idx * nb + ni_idx]);
-                        rhs_val                           = (rhs_val - rhs_zero_point) * rhs_scale;
-                        out_val                           = out_val + rhs_val;
-                        out_val                           = out_val * out_scale + out_zero_point;
-                        out_val                           = std::nearbyintf(out_val);
-                        out_val                           = std::max(out_val, (float) numeric_min);
-                        out_val                           = std::min(out_val, (float) numeric_max);
-                        output_temp[mi_idx * nb + ni_idx] = static_cast<out_type>(out_val);
-#endif
-                    } else if constexpr (epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT) {
-                        auto scale_val   = temp_scale_data[ni_idx];
-                        auto col_sum_val = temp_col_sum_data[ni_idx];
-                        auto bias_val    = bias ? temp_bias_data[ni_idx] : 0;
-                        auto row_sum_val = rows_sum ? ((int32_t *) temp_rows_sum)[mi_idx] : 0;
-                        out_val          = (out_val + col_sum_val + row_sum_val) * scale_val + bias_val;
-                        out_val          = std::max(out_val, min_f);
-                        out_val          = std::min(out_val, max_f);
-                        auto rhs_val     = (float) (output_temp[mi_idx * nb + ni_idx]);
-                        rhs_val          = (rhs_val - rhs_zero_point) * rhs_scale;
-                        out_val          = out_val + rhs_val;
-                        out_val          = out_val * out_scale + out_zero_point;
-                        out_val          = std::nearbyintf(out_val);
-                        out_val          = std::max(out_val, (float) numeric_min);
-                        out_val          = std::min(out_val, (float) numeric_max);
-
-                        output_temp[mi_idx * nb + ni_idx] = static_cast<out_type>(out_val);
-
                     } else if constexpr (epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT) {
                         auto scale_val   = temp_scale_data[ni_idx];
                         auto col_sum_val = temp_col_sum_data[ni_idx];
@@ -262,13 +198,6 @@ spe_mmt4d_repack_quantize_function_def get_spe_mmt4d_repack_quantize_function(co
                   EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT,
                   spe_mmt4d_repack_quantize<int8_t, int8_t, int8_t, spe_kernel_block_m32n32k16,
                                             EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { 32, 32, 16 },
-                  EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                  spe_mmt4d_repack_quantize<int8_t, int8_t, int8_t, spe_kernel_block_m32n32k16,
-                                            EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT> },
 
              { typeid(int8_t),
                   typeid(int8_t),
@@ -277,13 +206,6 @@ spe_mmt4d_repack_quantize_function_def get_spe_mmt4d_repack_quantize_function(co
                   EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
                   spe_mmt4d_repack_quantize<int8_t, int8_t, int8_t, spe_kernel_block_m16n32k16,
                                             EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { 16, 32, 16 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT,
-                  spe_mmt4d_repack_quantize<int8_t, int8_t, int8_t, spe_kernel_block_m16n32k16,
-                                            EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT> },
              { typeid(int8_t),
                   typeid(int8_t),
                   typeid(_spe_fp16_),

@@ -6,25 +6,24 @@
 
 #include "spe_mmt4d_quantize_x8x4_inner_kernel.h"
 
-namespace mlir::speir::spekernel::ime2 {
+namespace mlir::speir::spekernel::detail {
+using namespace mlir::speir::spekernel::ime2;
 
 template <>
-void spe_mmt4d_quantize<
-    int8_t,
-    int4x2_t,
-    int8_t,
-    spe_kernel_block_m16n32k16,
-    false,
-    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT>(
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, lhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
-    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
-    int64_t m,
-    int64_t n,
-    int64_t k,
-    int64_t m_start,
-    int64_t n_start,
-    void *  epilogue) {
+void ime2_mmt4d_quantize<int8_t,
+                         int4x2_t,
+                         int8_t,
+                         spe_kernel_block_m16n32k16,
+                         false,
+                         EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT>(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, lhs, 2),
+                                                                    MEMREF_ARGDEF_STRIDEN_CXX(int4x2_t, rhs, 2),
+                                                                    MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 2),
+                                                                    int64_t m,
+                                                                    int64_t n,
+                                                                    int64_t k,
+                                                                    int64_t m_start,
+                                                                    int64_t n_start,
+                                                                    void *  epilogue) {
     constexpr int64_t mb = 16;
     constexpr int64_t nb = 32;
     constexpr int64_t kb = 16;
@@ -97,4 +96,4 @@ void spe_mmt4d_quantize<
     }
 }
 
-}  // namespace mlir::speir::spekernel::ime2
+}  // namespace mlir::speir::spekernel::detail

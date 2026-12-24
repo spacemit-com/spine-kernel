@@ -15,7 +15,6 @@
 - C: [2][4][8][8]
 - Supported epilogues:
 - (1) EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP
-- (2) EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD
 - Vector register allocation:
 - A: v0, v1, v2, v3
 - B: v4, v5, v6, v7, v8, v9, v10, v11
@@ -165,7 +164,7 @@
     "vfncvt.f.f.w       v28, v28                                \n\t"                           \
     "vfncvt.f.f.w       v30, v30                                \n\t"
 
-#define  MMT4D_REPACK_F16_M16N32K8_BIAS_INPLACE(BIAS, TMP_VL)                                   \
+#define  MMT4D_REPACK_F16_M16N32K8_ADD_BIAS(BIAS, TMP_VL)                                       \
     "blez               " BIAS ", BIAS_END%=                    \n\t"                           \
     "vsetvli            " TMP_VL  ", zero, e32, m1, tu, mu      \n\t"                           \
     "vle32.v            v0, (" BIAS ")                          \n\t"                           \
@@ -192,78 +191,8 @@
     "BIAS_END%=:                                                \n\t"                           \
 
 #define MMT4D_REPACK_F16_M16N32K8_ADD_BIAS_MINMAXCLIP                                           \
-    MMT4D_REPACK_F16_M16N32K8_BIAS_INPLACE(_BIAS, _TMP_VL)                                      \
+    MMT4D_REPACK_F16_M16N32K8_ADD_BIAS(_BIAS, _TMP_VL)                                          \
     MMT4D_REPACK_F16_M16N32K8_MINMAX_CLIP_IMPL(_MIN, _MAX, _TMP_VL)
-
-#define MMT4D_REPACK_F16_M16N32K8_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_IMPL(BIAS, MB, NB,            \
-    C, OS0, OS1, MIN, MAX, TMP_VL, TMP_MB, TMP_NB, TMP_C, BACKUP_C)                             \
-    MMT4D_REPACK_F16_M16N32K8_BIAS_INPLACE(BIAS, TMP_VL)                                        \
-    "vsetvli            " TMP_VL  ", zero, e16, m1, tu, mu      \n\t"                           \
-    "mv                 " TMP_NB ", " NB "                      \n\t"                           \
-    "mv                 " TMP_C ", " C"                         \n\t"                           \
-    "mv                 " BACKUP_C ", " C"                      \n\t"                           \
-    "add                " C", " C"," OS0"                       \n\t"                           \
-    "vle16.v            v8, (" TMP_C ")                         \n\t"                           \
-    "addi               " TMP_NB ", " TMP_NB ", -8              \n\t"                           \
-    "add                " TMP_C ", " TMP_C ", " OS1"            \n\t"                           \
-    "blez               " TMP_NB ", ADD_MC0%=                   \n\t"                           \
-    "vle16.v            v9, (" TMP_C ")                         \n\t"                           \
-    "addi               " TMP_NB ", " TMP_NB ", -8              \n\t"                           \
-    "add                " TMP_C ", " TMP_C ", " OS1"            \n\t"                           \
-    "blez               " TMP_NB ", ADD_MC0%=                   \n\t"                           \
-    "vle16.v            v10, (" TMP_C ")                        \n\t"                           \
-    "addi               " TMP_NB ", " TMP_NB ", -8              \n\t"                           \
-    "add                " TMP_C ", " TMP_C ", " OS1"            \n\t"                           \
-    "blez               " TMP_NB ", ADD_MC0%=                   \n\t"                           \
-    "vle16.v            v11, (" TMP_C ")                        \n\t"                           \
-    "ADD_MC0%=:                                                 \n\t"                           \
-    "vfwcvt.f.f.v       v0, v8                                  \n\t"                           \
-    "vfwcvt.f.f.v       v2, v9                                  \n\t"                           \
-    "vfwcvt.f.f.v       v4, v10                                 \n\t"                           \
-    "vfwcvt.f.f.v       v6, v11                                 \n\t"                           \
-    "vsetvli            " TMP_VL  ", zero, e32, m2, tu, mu      \n\t"                           \
-    "vfadd.vv           v16,v16, v0                             \n\t"                           \
-    "vfadd.vv           v18,v18, v2                             \n\t"                           \
-    "vfadd.vv           v20,v20, v4                             \n\t"                           \
-    "vfadd.vv           v22,v22, v6                             \n\t"                           \
-    "vsetvli            " TMP_VL  ", zero, e16, m1, tu, mu      \n\t"                           \
-    "mv                 " TMP_MB ", " MB "                      \n\t"                           \
-    "addi               " TMP_MB ", " TMP_MB ", -8              \n\t"                           \
-    "blez               " TMP_MB ", ADDC_END%=                  \n\t"                           \
-    "mv                 " TMP_NB ", " NB "                      \n\t"                           \
-    "mv                 " TMP_C ", " C"                         \n\t"                           \
-    "add                " C", " C"," OS0"                       \n\t"                           \
-    "vle16.v            v8, (" TMP_C ")                         \n\t"                           \
-    "addi               " TMP_NB ", " TMP_NB ", -8              \n\t"                           \
-    "add                " TMP_C ", " TMP_C ", " OS1"            \n\t"                           \
-    "blez               " TMP_NB ", ADD_MC1%=                   \n\t"                           \
-    "vle16.v            v9, (" TMP_C ")                         \n\t"                           \
-    "addi               " TMP_NB ", " TMP_NB ", -8              \n\t"                           \
-    "add                " TMP_C ", " TMP_C ", " OS1"            \n\t"                           \
-    "blez               " TMP_NB ", ADD_MC1%=                   \n\t"                           \
-    "vle16.v            v10, (" TMP_C ")                        \n\t"                           \
-    "addi               " TMP_NB ", " TMP_NB ", -8              \n\t"                           \
-    "add                " TMP_C ", " TMP_C ", " OS1"            \n\t"                           \
-    "blez               " TMP_NB ", ADD_MC1%=                   \n\t"                           \
-    "vle16.v            v11,(" TMP_C ")                         \n\t"                           \
-    "ADD_MC1%=:                                                 \n\t"                           \
-    "vfwcvt.f.f.v       v0, v8                                  \n\t"                           \
-    "vfwcvt.f.f.v       v2, v9                                  \n\t"                           \
-    "vfwcvt.f.f.v       v4, v10                                 \n\t"                           \
-    "vfwcvt.f.f.v       v6, v11                                 \n\t"                           \
-    "vsetvli            " TMP_VL  ", zero, e32, m2, tu, mu      \n\t"                           \
-    "vfadd.vv           v24,v24, v0                             \n\t"                           \
-    "vfadd.vv           v26,v26, v2                             \n\t"                           \
-    "vfadd.vv           v28,v28, v4                             \n\t"                           \
-    "vfadd.vv           v30,v30, v6                             \n\t"                           \
-    "vsetvli            " TMP_VL  ", zero, e16, m1, tu, mu      \n\t"                           \
-    "ADDC_END%=:                                                \n\t"                           \
-    "mv                 " C ", " BACKUP_C "                     \n\t"                           \
-    MMT4D_REPACK_F16_M16N32K8_MINMAX_CLIP_IMPL(MIN, MAX, TMP_VL)
-
-#define MMT4D_REPACK_F16_M16N32K8_ADD_BIAS_MINMAXCLIP_INPLACE_ADD \
-    MMT4D_REPACK_F16_M16N32K8_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_IMPL(_BIAS, _MB, _NB, _OUT, _OS0, _OS1, _MIN, _MAX, _TMP_VL, _TMP_MB, _TMP_NB, _TMP_C, _BACKUP_C)
-
 
 #define  MMT4D_REPACK_F16_M16N32K8_STORE_IMPL(MB, NB, OS0, OS1, C, TMP_VL, TMP_MB, TMP_NB, TMP_C)   \
     "vsetvli            " TMP_VL  ", zero, e16, m1, tu, mu      \n\t"                           \

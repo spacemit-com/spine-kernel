@@ -106,9 +106,6 @@ static void bench_mmt4d_repack_quantize_cases(benchmark::internal::Benchmark * b
 // BENCHMARK_TEMPLATE(bench_mmt4d_repack_quantize_s8s8s8, int8_t, int8_t, int8_t, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT)
 //     ->Apply(bench_mmt4d_repack_quantize_cases)
 //     ->UseRealTime();
-// BENCHMARK_TEMPLATE(bench_mmt4d_repack_quantize_s8s8s8, int8_t, int8_t, int8_t, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_INPLACE_ADD_REQUANT)
-//     ->Apply(bench_mmt4d_repack_quantize_cases)
-//     ->UseRealTime();
 
 #if defined(BENCH_REGISTER_SCALAR)
 #endif  // BENCH_REGISTER_SCALAR

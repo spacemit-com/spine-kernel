@@ -109,23 +109,6 @@ void spe_mmt4d_repack(MEMREF_ARGDEF_STRIDEN_CXX(lhs_type, lhs, 2),
                 }
             }
 
-            if constexpr (AnyBitSet<epilogue_type, static_cast<size_t>(spe_epilogue_type::InplaceADD)>::value) {
-                memset(output_temp, 0, sizeof(out_type) * mb * nb);
-                auto * out_blk = out_ptr + out_stride[1] * nc * src_nb_count;
-                for (int64_t mi_idx = 0; mi_idx < src_mb_count; mi_idx++, out_blk += out_stride[0]) {
-                    for (int64_t ni_idx = 0; ni_idx < src_nb_count; ni_idx++) {
-                        if (mi_idx * src_mb < valid_m && ni_idx * src_nb < valid_n) {
-                            auto * dst_blk = out_blk + ni_idx * out_stride[1];
-                            auto * src_blk = output_temp + (mi_idx * src_mb * nb + ni_idx * src_nb);
-                            for (int64_t mb_idx = 0; mb_idx < src_mb;
-                                 mb_idx++, dst_blk += src_nb * sizeof(out_type), src_blk += nb) {
-                                spe_memcpy(src_blk, dst_blk, src_nb * sizeof(out_type));
-                            }
-                        }
-                    }
-                }
-            }
-
             auto * temp_scale_data   = reinterpret_cast<EpilogueScaleType<epilogue_type> *>(temp_scale);
             auto * temp_col_sum_data = reinterpret_cast<int32_t *>(temp_col_sum);
             auto * temp_bias_data    = reinterpret_cast<EpilogueBiasType<epilogue_type> *>(temp_bias);
@@ -140,15 +123,6 @@ void spe_mmt4d_repack(MEMREF_ARGDEF_STRIDEN_CXX(lhs_type, lhs, 2),
                         out_val                           = std::max(out_val, min_f);
                         out_val                           = std::min(out_val, max_f);
                         output_temp[mi_idx * nb + ni_idx] = static_cast<out_type>(out_val);
-                    } else if constexpr (epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD) {
-                        auto bias_val                     = bias ? temp_bias_data[ni_idx] : 0;
-                        out_val                           = out_val + bias_val;
-                        auto rhs_val                      = (float) (output_temp[mi_idx * nb + ni_idx]);
-                        out_val                           = out_val + rhs_val;
-                        out_val                           = std::max(out_val, min_f);
-                        out_val                           = std::min(out_val, max_f);
-                        output_temp[mi_idx * nb + ni_idx] = static_cast<out_type>(out_val);
-
                     } else {
                         throw std::invalid_argument("epilogue not implemented " + std::to_string(epilogue_type));
                     }
@@ -189,13 +163,6 @@ spe_mmt4d_repack_function_def get_spe_mmt4d_repack_function(const uint64_t      
                   EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
                   spe_mmt4d_repack<_spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8,
                                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP> },
-             { typeid(_spe_fp16_),
-                  typeid(_spe_fp16_),
-                  typeid(_spe_fp16_),
-                  { 16, 32, 8 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD,
-                  spe_mmt4d_repack<_spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8,
-                                   EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_INPLACE_ADD> },
              }
     };
     for (const auto & [lhs_type_def, rhs_type_def, out_type_def, kernel_block_def, epilogue_type_def, func_def] :

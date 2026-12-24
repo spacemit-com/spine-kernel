@@ -943,9 +943,6 @@
     "vfncvt.x.f.w     v16, v16                                    \n\t" \
     "vfncvt.x.f.w     v20, v24                                    \n\t"
 
-#define MMT4D_QUANTIZE_FUSION_ADD_M32                                   \
-    MMT4D_QUANTIZE_FUSION_ADD_M32_IMPL(_OUT_PTR, _A_ROW1, _C_ROW_STR)
-
 #define MMT4D_QUANTIZE_M32N32_STORE_M_LT32                              \
                                                                         \
     MMT4D_QUANTIZE_M32N32_VSLIDEDOWN_P0                                 \
@@ -1899,7 +1896,7 @@
                                                                         \
     MMT4D_QUANTIZE_X8X8_POSTPACK_I32_LAYOUT_M16N32
 
-#define MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_INPLACEADD_PRE_ACCUM        \
+#define MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_ADD_PRE_ACCUM               \
     "vsetvli        " _TMP_VL ", zero, e32, m1, tu, mu            \n\t" \
     "vfmax.vf       v16, v16, " _MIN_F "                          \n\t" \
     "vfmax.vf       v17, v17, " _MIN_F "                          \n\t" \
@@ -2112,15 +2109,12 @@
     "vfmacc.vf      v30, " _RHS_SCALE ", v11                      \n\t" \
     "vfmacc.vf      v31, " _RHS_SCALE ", v15                      \n\t"
 
-#define MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_INPLACEADD_LOADC_ACCUM      \
-    MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_RESIDUAL_LOADC_ACCUM(_OUT_PTR, _OUT_STRIDE)
-
 #define MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_ADD_LOADC_ACCUM             \
     "ld             " _B_SUB3 ", %[out_rhs]                       \n\t" \
     "ld             " _B_SUB4 ", %[out_rhs_stride]                \n\t" \
     MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_RESIDUAL_LOADC_ACCUM(_B_SUB3, _B_SUB4)
 
-#define MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_INPLACEADD_NEARBYINT_PACK_NCLIP \
+#define MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_ADD_NEARBYINT_PACK_NCLIP    \
     "CMP_1_END%=:                                                 \n\t" \
     "vfcvt.x.f.v    v0, v16                                       \n\t" \
     "vfcvt.x.f.v    v1, v17                                       \n\t" \
@@ -2236,17 +2230,11 @@
     MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_POSTPROCESS_DQ                  \
     MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_TO_F16_M16N32
 
-#define MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_POSTPROCESS_INPLACEADD      \
-    MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_POSTPROCESS_F32_SCALE_BIAS      \
-    MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_INPLACEADD_PRE_ACCUM            \
-    MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_INPLACEADD_LOADC_ACCUM          \
-    MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_INPLACEADD_NEARBYINT_PACK_NCLIP
-
 #define MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_POSTPROCESS_ADD             \
     MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_POSTPROCESS_F32_SCALE_BIAS      \
-    MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_INPLACEADD_PRE_ACCUM            \
+    MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_ADD_PRE_ACCUM                   \
     MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_ADD_LOADC_ACCUM                 \
-    MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_INPLACEADD_NEARBYINT_PACK_NCLIP
+    MMT4D_QUANTIZE_X8X8_POSTPROCESS_F32_ADD_NEARBYINT_PACK_NCLIP
 
 #define MMT4D_QUANTIZE_X8X8_STORE_S8_M16N32                             \
     "addi           " _TMP_VL ", " _DIM_MR ", -16                 \n\t" \
@@ -2683,117 +2671,6 @@
     "vfmin.vf       v28, v28, " _MAX_F "                          \n\t" \
     "vfmin.vf       v30, v30, " _MAX_F "                          \n\t"
 
-#define MMT4D_REPACK_QUANTIZE_X8X8_S16x32x16_STAGE_POSTPROCESS_INPLACEADD_REPACK \
-    MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_POSTPROCESS_F32_SCALE_BIAS      \
-    "vsetvli        " _TMP_VL ", zero, e32, m1, tu, mu            \n\t" \
-    "vfmax.vf       v16, v16, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v17, v17, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v24, v24, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v25, v25, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v18, v18, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v19, v19, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v26, v26, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v27, v27, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v20, v20, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v21, v21, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v28, v28, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v29, v29, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v22, v22, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v23, v23, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v30, v30, " _MIN_F "                          \n\t" \
-    "vfmax.vf       v31, v31, " _MIN_F "                          \n\t" \
-    "vfmin.vf       v16, v16, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v17, v17, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v24, v24, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v25, v25, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v18, v18, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v19, v19, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v26, v26, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v27, v27, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v20, v20, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v21, v21, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v28, v28, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v29, v29, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v22, v22, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v23, v23, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v30, v30, " _MAX_F "                          \n\t" \
-    "vfmin.vf       v31, v31, " _MAX_F "                          \n\t" \
-    "vfmv.v.f       v0 , " _TAIL_ZP "                             \n\t" \
-    "vfmadd.vf      v16, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v17, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v24, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v25, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v18, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v19, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v26, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v27, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v20, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v21, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v28, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v29, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v22, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v23, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v30, " _OUT_SCALE ", v0                       \n\t" \
-    "vfmadd.vf      v31, " _OUT_SCALE ", v0                       \n\t" \
-    "addi           " _TMP_MR ", " _DIM_NR ", 7                   \n\t" \
-    "srli           " _TMP_MR ", " _TMP_MR ", 3                   \n\t" \
-    "slli           " _TMP_MR ", " _TMP_MR ", 6                   \n\t" \
-    "vsetvli        " _TMP_VL ", " _TMP_MR ", e8, m2, tu, mu      \n\t" \
-    "vle8.v         v0, (" _OUT_PTR ")                            \n\t" \
-    "CMP_0%=:                                                     \n\t" \
-    "vfwcvt.f.x.v   v8, v0                                        \n\t" \
-    "vsetvli        " _TMP_VL ", zero, e16, m4, tu, mu            \n\t" \
-    "vfwcvt.f.f.v   v0, v8                                        \n\t" \
-    "vsetvli        " _B_SUB0 ", zero, e32, m1, tu, mu            \n\t" \
-    "vfmacc.vf      v16, " _RHS_SCALE ", v0                       \n\t" \
-    "vfmacc.vf      v17, " _RHS_SCALE ", v1                       \n\t" \
-    "vfmacc.vf      v18, " _RHS_SCALE ", v2                       \n\t" \
-    "vfmacc.vf      v19, " _RHS_SCALE ", v3                       \n\t" \
-    "vfmacc.vf      v20, " _RHS_SCALE ", v4                       \n\t" \
-    "vfmacc.vf      v21, " _RHS_SCALE ", v5                       \n\t" \
-    "vfmacc.vf      v22, " _RHS_SCALE ", v6                       \n\t" \
-    "vfmacc.vf      v23, " _RHS_SCALE ", v7                       \n\t" \
-    "vsetvli        " _TMP_VL ", " _TMP_MR ", e8, m2, tu, mu      \n\t" \
-    "addi           " _TMP_VL ", " _DIM_MR ", -8                  \n\t" \
-    "blez           " _TMP_VL ", CMP_1%=                          \n\t" \
-    "add            " _B_SUB0 ", " _OUT_PTR ", " _OUT_STRIDE "    \n\t" \
-    "vle8.v         v0, (" _B_SUB0 ")                             \n\t" \
-    "CMP_1%=:                                                     \n\t" \
-    "vfwcvt.f.x.v   v8, v0                                        \n\t" \
-    "vsetvli        " _TMP_VL ", zero, e16, m4, tu, mu            \n\t" \
-    "vfwcvt.f.f.v   v0, v8                                        \n\t" \
-    "vsetvli        " _TMP_VL ", zero, e32, m1, tu, mu            \n\t" \
-    "vfmacc.vf      v24, " _RHS_SCALE ", v0                       \n\t" \
-    "vfmacc.vf      v25, " _RHS_SCALE ", v1                       \n\t" \
-    "vfmacc.vf      v26, " _RHS_SCALE ", v2                       \n\t" \
-    "vfmacc.vf      v27, " _RHS_SCALE ", v3                       \n\t" \
-    "vfmacc.vf      v28, " _RHS_SCALE ", v4                       \n\t" \
-    "vfmacc.vf      v29, " _RHS_SCALE ", v5                       \n\t" \
-    "vfmacc.vf      v30, " _RHS_SCALE ", v6                       \n\t" \
-    "vfmacc.vf      v31, " _RHS_SCALE ", v7                       \n\t" \
-    "vfcvt.x.f.v    v0, v16                                       \n\t" \
-    "vfcvt.x.f.v    v1, v17                                       \n\t" \
-    "vfcvt.x.f.v    v2, v18                                       \n\t" \
-    "vfcvt.x.f.v    v3, v19                                       \n\t" \
-    "vfcvt.x.f.v    v4, v20                                       \n\t" \
-    "vfcvt.x.f.v    v5, v21                                       \n\t" \
-    "vfcvt.x.f.v    v6, v22                                       \n\t" \
-    "vfcvt.x.f.v    v7, v23                                       \n\t" \
-    "vfcvt.x.f.v    v8 ,v24                                       \n\t" \
-    "vfcvt.x.f.v    v9 ,v25                                       \n\t" \
-    "vfcvt.x.f.v    v10,v26                                       \n\t" \
-    "vfcvt.x.f.v    v11,v27                                       \n\t" \
-    "vfcvt.x.f.v    v12,v28                                       \n\t" \
-    "vfcvt.x.f.v    v13,v29                                       \n\t" \
-    "vfcvt.x.f.v    v14,v30                                       \n\t" \
-    "vfcvt.x.f.v    v15,v31                                       \n\t" \
-    "vsetvli        " _TMP_VL ", zero, e16, m4, tu, mu            \n\t" \
-    "vnclip.wi      v16, v0, 0                                    \n\t" \
-    "vnclip.wi      v20, v8, 0                                    \n\t" \
-    "vsetvli        " _TMP_VL ", zero, e8, m2, tu, mu             \n\t" \
-    "vnclip.wi      v0, v16, 0                                    \n\t" \
-    "vnclip.wi      v2, v20, 0                                    \n\t"
-
 #define MMT4D_REPACK_QUANTIZE_X8X8_STORE_S8_M16N32_TWO_ROWS             \
     "addi           " _TMP_MR ", " _DIM_NR ", 7                   \n\t" \
     "srli           " _TMP_MR ", " _TMP_MR ", 3                   \n\t" \
@@ -3055,76 +2932,6 @@
     "smt.vpack.vv     v12, v26, v27, 1                            \n\t" \
     "smt.vpack.vv     v14, v30, v31, 1                            \n\t"
 
-// Pointer setup for inplaceadd (s1,s2,s3 repack row pointers)
-#define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_INPLACEADD_PTR_SETUP        \
-    "add              " _B_SUB0 ", " _OUT_PTR ", " _OUT_STRIDE "  \n\t" \
-    "add              " _B_SUB1 ", " _B_SUB0 ", " _OUT_STRIDE "   \n\t" \
-    "add              " _B_SUB2 ", " _B_SUB1 ", " _OUT_STRIDE "   \n\t"
-
-// FP16 clamp (vfmax/vfmin with %[min_f]/%[max_f])
-#define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_CLAMP_FP16                  \
-    "vsetvli          " _TMP_VL ", zero, e16, m8, tu, mu          \n\t" \
-    "vfmax.vf         v16, v16, " _MIN_F "                        \n\t" \
-    "vfmax.vf         v24, v24, " _MIN_F "                        \n\t" \
-    "vfmin.vf         v16, v16, " _MAX_F "                        \n\t" \
-    "vfmin.vf         v24, v24, " _MAX_F "                        \n\t"
-
-// Load existing s8 data per repack row
-#define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_LOAD_EXISTING_S8            \
-    "vsetvli          " _TMP_VL ", " _TMP_MR ", e8, m2, tu, mu    \n\t" \
-    "vle8.v           v8, (" _OUT_PTR ")                          \n\t" \
-    "addi             " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
-    "beqz             " _TMP_KC ", LOAD_END%=                     \n\t" \
-    "vle8.v           v10, (" _B_SUB0 ")                          \n\t" \
-    "addi             " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
-    "beqz             " _TMP_KC ", LOAD_END%=                     \n\t" \
-    "vle8.v           v12, (" _B_SUB1 ")                          \n\t" \
-    "addi             " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
-    "beqz             " _TMP_KC ", LOAD_END%=                     \n\t" \
-    "vle8.v           v14, (" _B_SUB2 ")                          \n\t" \
-    "LOAD_END%=:                                                  \n\t"
-
-// Convert loaded s8 to fp16, fuse, requantize
-#define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_FUSE_INPLACEADD             \
-    "vfwcvt.f.x.v     v0, v8                                      \n\t" \
-    "vfwcvt.f.x.v     v4, v10                                     \n\t" \
-    "vfwcvt.f.x.v     v8, v12                                     \n\t" \
-    "vfwcvt.f.x.v     v12, v14                                    \n\t" \
-    "vsetvli          " _TMP_VL ", zero, e16, m8, tu, mu          \n\t" \
-    "vfsub.vf         v0, v0,  " _IN_ZP "                         \n\t" \
-    "vfsub.vf         v8, v8,  " _IN_ZP "                         \n\t" \
-    "vfmul.vf         v0,  v0, " _IN_SCALE "                      \n\t" \
-    "vfmul.vf         v8,  v8, " _IN_SCALE "                      \n\t" \
-    "vfadd.vv         v16, v16, v0                                \n\t" \
-    "vfadd.vv         v24, v24, v8                                \n\t" \
-    "vfmul.vf         v16, v16, " _OUT_SCALE "                    \n\t" \
-    "vfmul.vf         v24, v24, " _OUT_SCALE "                    \n\t" \
-    "vfadd.vf         v16, v16, " _OUT_ZP "                       \n\t" \
-    "vfadd.vf         v24, v24, " _OUT_ZP "                       \n\t" \
-    "vfcvt.x.f.v      v16, v16                                    \n\t" \
-    "vfcvt.x.f.v      v24, v24                                    \n\t" \
-    "vsetvli          " _TMP_VL ", " _TMP_MR ", e8, m2, tu, mu    \n\t" \
-    "vnclip.wx        v0, v16, zero                               \n\t" \
-    "vnclip.wx        v4, v20, zero                               \n\t" \
-    "vnclip.wx        v8, v24, zero                               \n\t" \
-    "vnclip.wx        v12, v28, zero                              \n\t"
-
-// Repack s8 store using s1/s2/s3 pointers (for inplaceadd)
-#define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_REPACK_STORE_S8_INPLACE     \
-    "addi             " _TMP_KC ", " _DIM_MR ", 7                 \n\t" \
-    "srli             " _TMP_KC ", " _TMP_KC ", 3                 \n\t" \
-    "vse8.v           v0, (" _OUT_PTR ")                          \n\t" \
-    "addi             " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
-    "beqz             " _TMP_KC ", STORE_END%=                    \n\t" \
-    "vse8.v           v4, (" _B_SUB0 ")                           \n\t" \
-    "addi             " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
-    "beqz             " _TMP_KC ", STORE_END%=                    \n\t" \
-    "vse8.v           v8, (" _B_SUB1 ")                           \n\t" \
-    "addi             " _TMP_KC ", " _TMP_KC ", -1                \n\t" \
-    "beqz             " _TMP_KC ", STORE_END%=                    \n\t" \
-    "vse8.v           v12, (" _B_SUB2 ")                          \n\t" \
-    "STORE_END%=:                                                 \n\t"
-
 // Add-bias (variant for bias_clip, different register allocation)
 #define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_ADD_BIAS_V2                 \
     "blez           " _BIAS_PTR ", L_finish_bias%=                \n\t" \
@@ -3325,18 +3132,6 @@
 #define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_STORE_RQ                    \
     MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_REPACK_STORE_S8
 
-// --- rq_bias_clip_inplaceadd ---
-#define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_POSTPROCESS_INPLACEADD      \
-    MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_ADD_BIAS                        \
-    MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_INPLACEADD_PTR_SETUP            \
-    MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_STORE_SETUP_S8                  \
-    MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_CLAMP_FP16                      \
-    MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_LOAD_EXISTING_S8                \
-    MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_FUSE_INPLACEADD
-
-#define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_STORE_INPLACEADD            \
-    MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_REPACK_STORE_S8_INPLACE
-
 // --- f16 (plain) ---
 #define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_POSTPROCESS_F16             \
     MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_PACK_F16
@@ -3346,20 +3141,6 @@
     "vse32.v          v0, (" _OUT_PTR ")                          \n\t" \
     "sh2add           " _OUT_PTR ", " _TMP_VL ", " _OUT_PTR "     \n\t" \
     "vse32.v          v8, (" _OUT_PTR ")                          \n\t"
-
-// --- f16_inplaceadd ---
-#define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_POSTPROCESS_F16_INPLACEADD  \
-    MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_PACK_F16                        \
-    "vsetvli          " _TMP_VL ", zero, e16, m8, tu, mu          \n\t" \
-    "sh1add           " _A_ROW0 ", " _TMP_VL ", " _OUT_PTR "      \n\t" \
-    "vle16.v          v16, (" _OUT_PTR ")                         \n\t" \
-    "vle16.v          v24, (" _A_ROW0 ")                          \n\t" \
-    "vfadd.vv         v0, v0, v16                                 \n\t" \
-    "vfadd.vv         v8, v8, v24                                 \n\t"
-
-#define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_STORE_F16_INPLACEADD        \
-    "vse16.v          v0, (" _OUT_PTR ")                          \n\t" \
-    "vse16.v          v8, (" _A_ROW0 ")                           \n\t"
 
 // --- f16_bias_clip ---
 #define MMT4D_REPACK_QUANTIZE_X8X8_HP_STAGE_POSTPROCESS_BIAS_CLIP       \
@@ -3476,16 +3257,6 @@
     MMT4D_QUANTIZE_X8X8_HP_STAGE_PACK_RESHAPE
 
 #define MMT4D_QUANTIZE_X8X8_HP_STAGE_STORE_RQ                           \
-    MMT4D_QUANTIZE_X8X8_HP_STAGE_STORE
-
-#define MMT4D_QUANTIZE_X8X8_HP_STAGE_POSTPROCESS_INPLACEADD             \
-    MMT4D_QUANTIZE_X8X8_HP_STAGE_ADD_BIAS_OPTIONAL                      \
-    MMT4D_QUANTIZE_X8X8_HP_STAGE_CLAMP_FP16                             \
-    MMT4D_QUANTIZE_X8X8_HP_STAGE_STORE_SETUP                            \
-    MMT4D_QUANTIZE_FUSION_ADD_M32                                       \
-    MMT4D_QUANTIZE_X8X8_HP_STAGE_PACK_RESHAPE
-
-#define MMT4D_QUANTIZE_X8X8_HP_STAGE_STORE_INPLACEADD                   \
     MMT4D_QUANTIZE_X8X8_HP_STAGE_STORE
 
 #define MMT4D_QUANTIZE_X8X8_HP_STAGE_POSTPROCESS_ADD                    \
