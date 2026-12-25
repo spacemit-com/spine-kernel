@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace mlir::speir::spekernel::ime2 {
 
@@ -48,7 +49,7 @@ static_assert(offsetof(SpeDirectConv1xnArgs, zero_point) == 64);
 //     in Phase 3 (vslidedown.vx v3, v3, 64). No tile boundary is ever read OOB.
 //   - Weight loads (v8/v9 of tap s+1) are software-pipelined inside tap s's
 //     smt.vmadot sequence for full 4-tap groups as well as 2-tap and 3-tap tails.
-template <bool kRequant>
+template <typename OutType>
 inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     const void *    a_ptr,
     const void *    w_ptr,
@@ -375,7 +376,7 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     "    v31, (t1)                      \n\t"               \
     "STORE_DONE%=:                             \n\t"
 
-    if constexpr (!kRequant) {
+    if constexpr (std::is_same_v<OutType, float>) {
         __asm__ volatile(
             SPE_1XN_COMMON_BODY
             "vsetvli    t0, zero, e32, m8, tu, mu      \n\t"
@@ -388,9 +389,46 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
             "beqz       t2, STORE_DONE%=               \n\t"
             "beqz       t4, STORE_DONE%=               \n\t"
             "vsetvli    t0, t4, e32, m1, tu, mu        \n\t" SPE_1XN_STORE_ROWS("vse32.v")
-            : [a_base] "+r"(a_base), [b] "+r"(b), [kc] "+r"(kc)
+            : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
             : [kw] "r"(kw), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx), [min_f] "f"(min_f), [max_f] "f"(max_f)
-            : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6");
+            : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
+              "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
+              "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
+    } else if constexpr (std::is_same_v<OutType, _spe_fp16_>) {
+        __asm__ volatile(
+            SPE_1XN_COMMON_BODY
+            "vsetvli      t0, zero, e32, m8, tu, mu      \n\t"
+            "vfmax.vf     v16, v16, %[min_f]             \n\t"
+            "vfmax.vf     v24, v24, %[min_f]             \n\t"
+            "vfmin.vf     v16, v16, %[max_f]             \n\t"
+            "vfmin.vf     v24, v24, %[max_f]             \n\t"
+            "vsetvli      t0, zero, e16, mf2, tu, mu     \n\t"
+            "vfncvt.f.f.w v16, v16                       \n\t"
+            "vfncvt.f.f.w v17, v17                       \n\t"
+            "vfncvt.f.f.w v18, v18                       \n\t"
+            "vfncvt.f.f.w v19, v19                       \n\t"
+            "vfncvt.f.f.w v20, v20                       \n\t"
+            "vfncvt.f.f.w v21, v21                       \n\t"
+            "vfncvt.f.f.w v22, v22                       \n\t"
+            "vfncvt.f.f.w v23, v23                       \n\t"
+            "vfncvt.f.f.w v24, v24                       \n\t"
+            "vfncvt.f.f.w v25, v25                       \n\t"
+            "vfncvt.f.f.w v26, v26                       \n\t"
+            "vfncvt.f.f.w v27, v27                       \n\t"
+            "vfncvt.f.f.w v28, v28                       \n\t"
+            "vfncvt.f.f.w v29, v29                       \n\t"
+            "vfncvt.f.f.w v30, v30                       \n\t"
+            "vfncvt.f.f.w v31, v31                       \n\t"
+            "ld           t2, 40(%[ctx])                 \n\t" /* m_remain */
+            "ld           t4, 48(%[ctx])                 \n\t" /* n_remain */
+            "beqz         t2, STORE_DONE%=               \n\t"
+            "beqz         t4, STORE_DONE%=               \n\t"
+            "vsetvli      t0, t4, e16, mf2, tu, mu       \n\t" SPE_1XN_STORE_ROWS("vse16.v")
+            : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
+            : [kw] "r"(kw), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx), [min_f] "f"(min_f), [max_f] "f"(max_f)
+            : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
+              "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
+              "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
     } else {
         __asm__ volatile(SPE_1XN_COMMON_BODY
                          "lw         t3, 64(%[ctx])                 \n\t" /* zero_point */
@@ -444,9 +482,11 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
                          "beqz       t2, STORE_DONE%=               \n\t"
                          "beqz       t4, STORE_DONE%=               \n\t"
                          "vsetvli    t0, t4, e8, mf4, tu, mu        \n\t" SPE_1XN_STORE_ROWS("vse8.v")
-                         : [a_base] "+r"(a_base), [b] "+r"(b), [kc] "+r"(kc)
+                         : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
                          : [kw] "r"(kw), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx)
-                         : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6");
+                         : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5",
+                           "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19",
+                           "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
     }
 
 #undef SPE_1XN_STORE_ROWS

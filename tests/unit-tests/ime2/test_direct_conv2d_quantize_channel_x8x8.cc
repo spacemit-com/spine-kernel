@@ -6,8 +6,8 @@
  * @brief IME2 direct convolution with per-channel quantization (x8x8 packing) test suite.
  *
  * Tests the direct_conv2d_quantize_channel kernel for the IME2 accelerator with int8 inputs and
- * outputs. Covers kernel sizes 3x3 and 7x7, strides 1x1 and 2x2, block sizes m8/m16, and various
- * epilogue configurations with requantization.
+ * int8 (requant), float (dequant), and fp16 (dequant) outputs. Covers kernel sizes 3x3, 5x5, and
+ * 7x7, strides 1x1 and 2x2, block sizes m8/m16, and various epilogue configurations.
  */
 
 #include "test_utils.h"
@@ -67,17 +67,23 @@ class Ime2DirectConv2dQuantizeChannelTest
         int64_t nc       = std::ceil(static_cast<double>(n) / nr);
         int64_t kc       = std::ceil(static_cast<double>(k) / kr);
         int64_t input_h  = std::max<int64_t>(h + 2, h * stride_h + kernel_h - 1);
-        int64_t input_mc = std::max<int64_t>(mc + 1, std::ceil(static_cast<double>(m * stride_w + kernel_w - 1) / mr));
+        int64_t input_mc = std::max<int64_t>(
+            mc + 1, static_cast<int64_t>(std::ceil(static_cast<double>(m * stride_w + kernel_w - 1) / mr)));
+        if constexpr (stride_w == 2) {
+            input_mc = std::max<int64_t>(input_mc, static_cast<int64_t>(std::ceil(static_cast<double>(m) / 8)) + 1);
+        }
 
         int64_t feature_batch_stride = input_h * input_mc * mr * kc * kr;
         int64_t oc_stride            = kc * kr * kernel_h * kernel_w;
         int64_t output_batch_stride  = h * m * n;
 
         // Generate test data
+        constexpr int64_t         kGuardElems = 64;
+        const out_type            kSentinel   = static_cast<out_type>(42);
         std::vector<feature_type> feature = std::move(generateRandomNumbers<feature_type>(b * feature_batch_stride));
         std::vector<weight_type>  weight  = std::move(generateRandomNumbers<weight_type>(nc * nr * oc_stride));
-        std::vector<out_type>     out(b * output_batch_stride);
-        std::vector<out_type>     out_ref(b * output_batch_stride);
+        std::vector<out_type>     out(b * output_batch_stride + kGuardElems, kSentinel);
+        std::vector<out_type>     out_ref(b * output_batch_stride + kGuardElems, kSentinel);
 
         std::array<int64_t, 4> feature_stride = { static_cast<int64_t>(input_h * input_mc * mr * kr * kc *
                                                                        sizeof(feature_type)),
@@ -140,7 +146,7 @@ class Ime2DirectConv2dQuantizeChannelTest
         std::vector<float> bias       = std::move(generateRandomNumbers((float) -100, (float) 100, nc * nr));
 
         // Configure epilogue parameters
-        spe_epilogue_params_t<float> epilogue;
+        spe_epilogue_params_t<float> epilogue{};
         epilogue.parameters.MMT4D.cols_sum                   = cols_sum.data();
         epilogue.parameters.MMT4D.cols_sum_stride_0          = nr * sizeof(int32_t);
         epilogue.parameters.ReQuantAndDeQuant.scale          = scale.data();
@@ -154,8 +160,10 @@ class Ime2DirectConv2dQuantizeChannelTest
             epilogue.parameters.AddBias.bias          = nullptr;
             epilogue.parameters.AddBias.bias_stride_0 = 0;
         }
-        epilogue.parameters.MinMaxClip.min_value = static_cast<int32_t>(numeric_limits_min<int8_t>());
-        epilogue.parameters.MinMaxClip.max_value = static_cast<int32_t>(numeric_limits_max<int8_t>());
+        epilogue.parameters.MinMaxClip.min_value   = static_cast<int32_t>(numeric_limits_min<int8_t>());
+        epilogue.parameters.MinMaxClip.max_value   = static_cast<int32_t>(numeric_limits_max<int8_t>());
+        epilogue.parameters.MinMaxClip.f_min_value = -12000.5f;
+        epilogue.parameters.MinMaxClip.f_max_value = 14000.25f;
 
         // Setup core info for IME2 (target) and scalar (reference)
         auto core_info_ime2                                        = SpineCoreInfo();
@@ -186,8 +194,12 @@ class Ime2DirectConv2dQuantizeChannelTest
         self_func(feature.data(), feature_offset, feature_stride, weight.data(), weight_offset, weight_stride,
                   out.data(), out_offset, out_stride, b, h, m, n, k, m_start, n_start, &epilogue);
 
-        // Verify results match
+        // Verify results match and guard elements remain untouched
         CheckValue(out, out_ref);
+        for (int64_t i = 0; i < kGuardElems; ++i) {
+            ASSERT_EQ(static_cast<float>(out[b * output_batch_stride + i]), static_cast<float>(kSentinel))
+                << "OOB write at guard index " << i;
+        }
     }
 };
 
@@ -242,10 +254,12 @@ std::vector<std::tuple<int64_t, int64_t, int64_t, int64_t, int64_t>>
 ime2_generate_direct_conv2d_quantize_channel_k5x5_cases() {
     // clang-format off
     return {
-        { 1, 1, 16, 32, 1 },
-        { 1, 2, 16, 31, 1 },
-        { 1, 3, 32, 32, 1 },
-        { 1, 5, 32, 64, 1 },
+        { 1, 1, 16, 32, 1  },
+        { 1, 2, 16, 31, 1  },
+        { 1, 3, 32, 32, 1  },
+        { 1, 5, 32, 64, 1  },
+        { 1, 2, 16, 32, 17 },
+        { 1, 2, 7,  33, 24 },
     };
     // clang-format on
 }
@@ -424,6 +438,343 @@ REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8s8_m16n32_slide1_k3x3_s2x2
                                                   EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
                                                   true,
                                                   ime2_generate_direct_conv2d_quantize_channel_cases());
+
+// b0: No bias - DEQUANT (FP32)
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m16n32_slide1_k7x7_s2x2_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  7,
+                                                  7,
+                                                  2,
+                                                  2,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m16n32_slide1_k5x5_s1x1_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  5,
+                                                  5,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_k5x5_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m8n32_slide2_k3x3_s1x1_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m8n32k16,
+                                                  2,
+                                                  3,
+                                                  3,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m16n32_slide1_k3x3_s1x1_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  3,
+                                                  3,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m16n32_slide1_k3x3_s2x2_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  3,
+                                                  3,
+                                                  2,
+                                                  2,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+
+// b1: With bias - DEQUANT (FP32)
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m16n32_slide1_k7x7_s2x2_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  7,
+                                                  7,
+                                                  2,
+                                                  2,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m16n32_slide1_k5x5_s1x1_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  5,
+                                                  5,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_k5x5_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m8n32_slide2_k3x3_s1x1_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m8n32k16,
+                                                  2,
+                                                  3,
+                                                  3,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m16n32_slide1_k3x3_s1x1_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  3,
+                                                  3,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f32_m16n32_slide1_k3x3_s2x2_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  float,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  3,
+                                                  3,
+                                                  2,
+                                                  2,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+
+// b0: No bias - DEQUANT (FP16)
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m16n32_slide1_k7x7_s2x2_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  7,
+                                                  7,
+                                                  2,
+                                                  2,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m16n32_slide1_k5x5_s1x1_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  5,
+                                                  5,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_k5x5_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m8n32_slide2_k3x3_s1x1_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m8n32k16,
+                                                  2,
+                                                  3,
+                                                  3,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m16n32_slide1_k3x3_s1x1_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  3,
+                                                  3,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m16n32_slide1_k3x3_s2x2_d1x1_dequant_b0,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  3,
+                                                  3,
+                                                  2,
+                                                  2,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  false,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+
+// b1: With bias - DEQUANT (FP16)
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m16n32_slide1_k7x7_s2x2_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  7,
+                                                  7,
+                                                  2,
+                                                  2,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m16n32_slide1_k5x5_s1x1_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  5,
+                                                  5,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_k5x5_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m8n32_slide2_k3x3_s1x1_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m8n32k16,
+                                                  2,
+                                                  3,
+                                                  3,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m16n32_slide1_k3x3_s1x1_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  3,
+                                                  3,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+REGISTER_IME2_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m16n32_slide1_k3x3_s2x2_d1x1_dequant_b1,
+                                                  int8_t,
+                                                  int8_t,
+                                                  _spe_fp16_,
+                                                  spe_kernel_block_m16n32k16,
+                                                  1,
+                                                  3,
+                                                  3,
+                                                  2,
+                                                  2,
+                                                  1,
+                                                  1,
+                                                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+                                                  true,
+                                                  ime2_generate_direct_conv2d_quantize_channel_cases());
+
+TEST(Ime2DirectConv2dQuantizeChannelFactory, LookupAndRejectMismatchedKey) {
+    SpineCoreInfo core_ime2{};
+    core_ime2.arch_info.fields.vector_info              = __riscv_vlenb();
+    core_ime2.arch_info.fields.core_ext_info.fields.rvv = (1 << 0);
+    core_ime2.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
+
+    // Wrong input type must return nullptr rather than aliasing an int8 entry.
+    auto bad_in = get_spe_direct_conv2d_quantize_channel_function(
+        core_ime2.arch_info.value, typeid(float), typeid(int8_t), typeid(_spe_fp16_), { 16, 32, 16 }, 1, { 3, 3 },
+        { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT);
+    EXPECT_EQ(bad_in, nullptr);
+
+    // Unsupported epilogue must return nullptr.
+    auto bad_epi = get_spe_direct_conv2d_quantize_channel_function(core_ime2.arch_info.value, typeid(int8_t),
+                                                                   typeid(int8_t), typeid(_spe_fp16_), { 16, 32, 16 },
+                                                                   1, { 3, 3 }, { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_NONE);
+    EXPECT_EQ(bad_epi, nullptr);
+
+    // Direct template symbol link check for FP32 and FP16 DEQUANT specializations.
+    auto f32_direct =
+        &ime2::spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m16n32k16, 1, 3, 3, 1, 1, 1,
+                                                  1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
+    auto f16_direct =
+        &ime2::spe_direct_conv2d_quantize_channel<int8_t, int8_t, _spe_fp16_, spe_kernel_block_m16n32k16, 1, 3, 3, 1, 1,
+                                                  1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
+    EXPECT_NE(f32_direct, nullptr);
+    EXPECT_NE(f16_direct, nullptr);
+}
 
 }  // namespace test
 }  // namespace mlir::speir::spekernel

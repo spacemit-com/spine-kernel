@@ -41,8 +41,10 @@ void spe_direct_conv2d_quantize_channel(                  //
         reinterpret_cast<float *>(reinterpret_cast<int8_t *>(epilogue_params->parameters.ReQuantAndDeQuant.scale) +
                                   nci * epilogue_params->parameters.ReQuantAndDeQuant.scale_stride_0);
     auto * cols_sum =
-        reinterpret_cast<int32_t *>(reinterpret_cast<int8_t *>(epilogue_params->parameters.MMT4D.cols_sum) +
-                                    nci * epilogue_params->parameters.MMT4D.cols_sum_stride_0);
+        epilogue_params->parameters.MMT4D.cols_sum ?
+            reinterpret_cast<int32_t *>(reinterpret_cast<int8_t *>(epilogue_params->parameters.MMT4D.cols_sum) +
+                                        nci * epilogue_params->parameters.MMT4D.cols_sum_stride_0) :
+            nullptr;
     // bias may be nullptr
     auto * bias = epilogue_params->parameters.AddBias.bias ?
                       reinterpret_cast<float *>(reinterpret_cast<int8_t *>(epilogue_params->parameters.AddBias.bias) +
@@ -126,7 +128,7 @@ void spe_direct_conv2d_quantize_channel(                  //
                                 reinterpret_cast<out_type *>(out_ptr_h + out_stride[2] * (mi_idx + mi)) + ni;
                             for (int64_t ni_idx = 0; ni_idx < valid_n; ni_idx++) {
                                 auto scale_val   = temp_scale_data[ni_idx];
-                                auto col_sum_val = temp_col_sum_data[ni_idx];
+                                auto col_sum_val = cols_sum ? temp_col_sum_data[ni_idx] : 0;
                                 auto bias_val    = bias ? temp_bias_data[ni_idx] : 0;
 
                                 auto out_val     = (float) (accumulator[mi_idx * nb + ni_idx] + col_sum_val);
@@ -149,7 +151,7 @@ void spe_direct_conv2d_quantize_channel(                  //
                                 reinterpret_cast<out_type *>(out_ptr_h + out_stride[2] * (mi_idx + mi) + ni);
                             for (int64_t ni_idx = 0; ni_idx < valid_n; ni_idx++) {
                                 auto scale_val   = temp_scale_data[ni_idx];
-                                auto col_sum_val = temp_col_sum_data[ni_idx];
+                                auto col_sum_val = cols_sum ? temp_col_sum_data[ni_idx] : 0;
                                 auto bias_val    = bias ? temp_bias_data[ni_idx] : 0;
 
                                 auto out_val     = (float) (accumulator[mi_idx * nb + ni_idx] + col_sum_val);
@@ -367,6 +369,18 @@ spe_direct_conv2d_quantize_channel_function_def get_spe_direct_conv2d_quantize_c
                     out_stride, b, h, m, n, k, m_start, n_start, epilogue, kw);
             };
         }
+        if (std::type_index(out_dtype) == std::type_index(typeid(_spe_fp16_)) &&
+            epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT) {
+            return [kw](void * feature, int64_t feature_offset, const std::array<int64_t, 4> & feature_stride,
+                        void * weight, int64_t weight_offset, const std::array<int64_t, 4> & weight_stride, void * out,
+                        int64_t out_offset, const std::array<int64_t, 3> & out_stride, int64_t b, int64_t h, int64_t m,
+                        int64_t n, int64_t k, int64_t m_start, int64_t n_start, void * epilogue) {
+                spe_direct_conv2d_quantize_channel_1xn_runtime<_spe_fp16_, spe_kernel_block_m16n32k16,
+                                                               EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>(
+                    feature, feature_offset, feature_stride, weight, weight_offset, weight_stride, out, out_offset,
+                    out_stride, b, h, m, n, k, m_start, n_start, epilogue, kw);
+            };
+        }
         if (std::type_index(out_dtype) == std::type_index(typeid(int8_t)) &&
             epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT) {
             return [kw](void * feature, int64_t feature_offset, const std::array<int64_t, 4> & feature_stride,
@@ -380,295 +394,50 @@ spe_direct_conv2d_quantize_channel_function_def get_spe_direct_conv2d_quantize_c
             };
         }
     }
-    static const std::vector<
+    using dispatch_entry_t =
         std::tuple<std::type_index, std::type_index, std::type_index, std::array<int, 3>, int, std::array<int, 2>,
-                   std::array<int, 2>, std::array<int, 2>, size_t, spe_direct_conv2d_quantize_channel_function_def>>
-        func_table = {
-            {
-             // ime1
-
-                { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 1, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m8n16k8, 1, 1, 3, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(float),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 1, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m8n16k8, 1, 1, 3, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 1, 5 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m8n16k8, 1, 1, 5, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(float),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 1, 5 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m8n16k8, 1, 1, 5, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 1, 7 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m8n16k8, 1, 1, 7, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(float),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 1, 7 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m8n16k8, 1, 1, 7, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 1, 11 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m8n16k8, 1, 1, 11, 1, 1,
-                                                     1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(float),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 1, 11 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m8n16k8, 1, 1, 11, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m8n8k8::mb, spe_kernel_block_m8n8k8::nb, spe_kernel_block_m8n8k8::kb },
-                  2,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m8n8k8, 2, 3, 3, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(float),
-                  { spe_kernel_block_m8n8k8::mb, spe_kernel_block_m8n8k8::nb, spe_kernel_block_m8n8k8::kb },
-                  2,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m8n8k8, 2, 3, 3, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m16n4k8::mb, spe_kernel_block_m16n4k8::nb, spe_kernel_block_m16n4k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m16n4k8, 1, 3, 3, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             // TODO
-                //  { typeid(int8_t), typeid(int8_t), typeid(float), {spe_kernel_block_m16n4k8::mb, spe_kernel_block_m16n4k8::nb, spe_kernel_block_m16n4k8::kb}, 1, {3, 3}, {1, 1}, {1, 1},
-                //       EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                //       spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m16n4k8, 1, 3, 3, 1, 1, 1, 1,
-                //                         EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-
-                { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m16n8k8::mb, spe_kernel_block_m16n8k8::nb, spe_kernel_block_m16n8k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m16n8k8, 1, 3, 3, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             // TODO
-                //  { typeid(int8_t), typeid(int8_t), typeid(float), {spe_kernel_block_m16n8k8::mb, spe_kernel_block_m16n8k8::nb, spe_kernel_block_m16n8k8::kb}, 1, {3, 3}, {1, 1}, {1, 1},
-                //       EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                //       spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m16n8k8, 1, 3, 3, 1, 1, 1, 1,
-                //                         EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-
-                { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 2, 2 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m8n16k8, 1, 3, 3, 2, 2, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(float),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 2, 2 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m8n16k8, 1, 3, 3, 2, 2, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m8n16k8, 1, 3, 3, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(float),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m8n16k8, 1, 3, 3, 1, 1, 1,
-                                                     1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(_spe_fp16_),
-                  { spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, _spe_fp16_, spe_kernel_block_m8n16k8, 1, 3, 3, 1,
-                                                     1, 1, 1, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             // TODO
-                //  { typeid(int8_t), typeid(int8_t), typeid(float), {spe_kernel_block_m8n16k8::mb, spe_kernel_block_m8n16k8::nb, spe_kernel_block_m8n16k8::kb}, 1, {3, 3}, {1, 1}, {1, 1},
-                //       EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT,
-                //       spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m8n16k8, 1, 3, 3, 1, 1, 1, 1,
-                //                         EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-
-                // ime2
-                { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m16n32k16::mb, spe_kernel_block_m16n32k16::nb, spe_kernel_block_m16n32k16::kb },
-                  1,
-                  { 5, 5 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m16n32k16, 1, 5, 5, 1, 1,
-                                                     1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m16n32k16::mb, spe_kernel_block_m16n32k16::nb, spe_kernel_block_m16n32k16::kb },
-                  1,
-                  { 7, 7 },
-                  { 2, 2 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m16n32k16, 1, 7, 7, 2, 2,
-                                                     1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             // TODO
-                //  { typeid(int8_t), typeid(int8_t), typeid(float), {spe_kernel_block_m16n32k16::mb, spe_kernel_block_m16n32k16::nb, spe_kernel_block_m16n32k16::kb}, 1, {7, 7}, {2, 2},
-                //       {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                //       spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m16n32k16, 1, 7, 7, 2, 2, 1, 1,
-                //                         EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-
-                { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m8n32k16::mb, spe_kernel_block_m8n32k16::nb, spe_kernel_block_m8n32k16::kb },
-                  2,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m8n32k16, 2, 3, 3, 1, 1,
-                                                     1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             // TODO
-                //  { typeid(int8_t), typeid(int8_t), typeid(float), {spe_kernel_block_m8n32k16::mb, spe_kernel_block_m8n32k16::nb, spe_kernel_block_m8n32k16::kb}, 2, {3, 3},
-                // {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                //       spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m8n32k16, 2, 3, 3,
-                // 1, 1, 1, 1,
-                //                         EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT> },
-
-                { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m16n32k16::mb, spe_kernel_block_m16n32k16::nb, spe_kernel_block_m16n32k16::kb },
-                  1,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m16n32k16, 1, 3, 3, 1, 1,
-                                                     1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-             { typeid(int8_t),
-                  typeid(int8_t),
-                  typeid(int8_t),
-                  { spe_kernel_block_m16n32k16::mb, spe_kernel_block_m16n32k16::nb, spe_kernel_block_m16n32k16::kb },
-                  1,
-                  { 3, 3 },
-                  { 2, 2 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT,
-                  spe_direct_conv2d_quantize_channel<int8_t, int8_t, int8_t, spe_kernel_block_m16n32k16, 1, 3, 3, 2, 2,
-                                                     1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT> },
-
-             }
+                   std::array<int, 2>, std::array<int, 2>, size_t, spe_direct_conv2d_quantize_channel_function_def>;
+#define SPE_SCALAR_DIRECT_CONV_ENTRY(OUT_T, BLOCK, SLIDE_H, KH, KW, SH, SW, EPI)                             \
+    {                                                                                                        \
+        typeid(int8_t),                                                                                      \
+        typeid(int8_t),                                                                                      \
+        typeid(OUT_T),                                                                                       \
+        { BLOCK::mb, BLOCK::nb, BLOCK::kb },                                                                 \
+        SLIDE_H,                                                                                             \
+        { KH, KW },                                                                                          \
+        { SH, SW },                                                                                          \
+        { 1, 1 },                                                                                            \
+        EPI,                                                                                                 \
+        spe_direct_conv2d_quantize_channel<int8_t, int8_t, OUT_T, BLOCK, SLIDE_H, KH, KW, SH, SW, 1, 1, EPI> \
+}
+#define SPE_SCALAR_DIRECT_CONV_TRIPLE(BLOCK, SLIDE_H, KH, KW, SH, SW)                                                \
+    SPE_SCALAR_DIRECT_CONV_ENTRY(int8_t, BLOCK, SLIDE_H, KH, KW, SH, SW, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT), \
+        SPE_SCALAR_DIRECT_CONV_ENTRY(float, BLOCK, SLIDE_H, KH, KW, SH, SW,                                          \
+                                     EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT),                                     \
+        SPE_SCALAR_DIRECT_CONV_ENTRY(_spe_fp16_, BLOCK, SLIDE_H, KH, KW, SH, SW,                                     \
+                                     EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT)
+    static const std::vector<dispatch_entry_t> func_table = {
+        // ime1
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m8n16k8, 1, 1, 3, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m8n16k8, 1, 1, 5, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m8n16k8, 1, 1, 7, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m8n16k8, 1, 1, 11, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m8n8k8, 2, 3, 3, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m16n4k8, 1, 3, 3, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m16n8k8, 1, 3, 3, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m8n16k8, 1, 3, 3, 2, 2),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m8n16k8, 1, 3, 3, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_ENTRY(_spe_fp16_, spe_kernel_block_m8n16k8, 1, 3, 3, 1, 1,
+                                     EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT),
+        // ime2
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m16n32k16, 1, 5, 5, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m16n32k16, 1, 7, 7, 2, 2),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m8n32k16, 2, 3, 3, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m16n32k16, 1, 3, 3, 1, 1),
+        SPE_SCALAR_DIRECT_CONV_TRIPLE(spe_kernel_block_m16n32k16, 1, 3, 3, 2, 2),
     };
+#undef SPE_SCALAR_DIRECT_CONV_TRIPLE
+#undef SPE_SCALAR_DIRECT_CONV_ENTRY
     for (const auto & [in_dtype_def, weight_dtype_def, out_dtype_def, kernel_block_def, slide_h_def, kernel_shape_def,
                        strides_def, dilations_def, epilogue_type_def, func_def] : func_table) {
         if (in_dtype_def == std::type_index(in_dtype) && weight_dtype_def == std::type_index(weight_dtype) &&
