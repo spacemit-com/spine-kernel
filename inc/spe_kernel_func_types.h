@@ -944,22 +944,6 @@ using spe_pack_slide_function_def = std::function<void(void *                   
                                                        const std::array<int64_t, 2> & in_slide,
                                                        void *                         pad_raw)>;
 
-// pack_slide_shuffle
-using spe_pack_slide_shuffle_function_def = std::function<void(void *                         in,
-                                                               int64_t                        in_offset,
-                                                               const std::array<int64_t, 2> & in_stride,
-                                                               const MemRef2D *               outs,
-                                                               const std::array<int64_t, 2> & in_size,
-                                                               const std::array<int64_t, 4> * out_sizes,
-                                                               const std::array<int64_t, 2> & in_slide,
-                                                               int64_t                        dilation,
-                                                               void *                         pad_raw)>;
-
-#define GET_OP_DECL_PACK_SLIDE_SHUFFLE                                                                        \
-    spe_pack_slide_shuffle_function_def get_spe_pack_slide_shuffle_function(                                  \
-        const uint64_t march, const size_t in_element_bytes, const size_t out_element_bytes, const size_t mb, \
-        const size_t nb, const bool perm_inner, const bool perm_outer);
-
 // shuffle_pack_x4: logical [N,K] x i4 -> [nc,kc,nb/2,kb,shuffle_2] x i4.
 // Input bytes pack adjacent K values; output bytes pack adjacent N values. The
 // physical out_size is [nc,kc,nb/2,kb], with shuffle_2 represented by the
@@ -1022,30 +1006,6 @@ using spe_direct_conv2d_quantize_channel_function_def = spe_direct_conv2d_functi
         const std::type_info & out_dtype, std::array<int, 3> kernel_block, int slide_h,              \
         std::array<int, 2> kernel_shape, std::array<int, 2> strides, std::array<int, 2> dilations,   \
         size_t epilogue_type);
-
-// direct_conv1d_quantize_channel
-using spe_direct_conv1d_quantize_channel_function_def =
-    std::function<void(void *                         feature,
-                       int64_t                        feature_offset,
-                       const std::array<int64_t, 3> & feature_stride,
-                       void *                         weight,
-                       int64_t                        weight_offset,
-                       const std::array<int64_t, 2> & weight_stride,
-                       void *                         out,
-                       int64_t                        out_offset,
-                       const std::array<int64_t, 2> & out_stride,
-                       int64_t                        b,
-                       int64_t                        m,
-                       int64_t                        n,
-                       int64_t                        k,
-                       int64_t                        m_start,
-                       int64_t                        n_start,
-                       void *                         epilogue)>;
-
-#define GET_OP_DECL_DIRECT_CONV1D_QUANTIZE_CHANNEL                                                   \
-    spe_direct_conv1d_quantize_channel_function_def get_spe_direct_conv1d_quantize_channel_function( \
-        const uint64_t march, const std::type_info & in_dtype, const std::type_info & weight_dtype,  \
-        const std::type_info & out_dtype, std::array<int, 3> kernel_block, size_t kernel_w, size_t epilogue_type);
 
 //mmt4d
 using spe_mmt4d_function_def          = std::function<void(void *                         lhs,

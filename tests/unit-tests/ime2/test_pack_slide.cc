@@ -269,6 +269,45 @@ std::string ime2_generate_pack_slide_cases_name(
 // Slide range: 1 ~ 15 (MB-1)
 REGISTER_IME2_PACKSlide_TEST(X8M16N16P0P0, int8_t, int8_t, 16, 16, false, false);
 
+TEST(Ime2PackSlide, M16N16DilatedRowStrides) {
+    SpineCoreInfo core_ime2{};
+    core_ime2.arch_info.fields.vector_info              = __riscv_vlenb();
+    core_ime2.arch_info.fields.core_ext_info.fields.rvv = (1 << 0);
+    core_ime2.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
+    SpineCoreInfo core_scalar{};
+
+    using Src   = ConstPackedPtr<int8_t, Tile2D<1, 1>>;
+    using Out   = PackedPtr<int8_t, Tile2D<16, 16>>;
+    auto native = get_spe_pack_slide_function_v2<Src, Out>(core_ime2.arch_info.value);
+    auto ref    = get_spe_pack_slide_function_v2<Src, Out>(core_scalar.arch_info.value);
+    ASSERT_TRUE(native && ref);
+
+    constexpr int64_t mb = 16, kb = 16, tile_bytes = mb * kb;
+    for (int64_t dilation : { 2, 3, 5, 6, 12 }) {
+        for (int64_t ic : { 16, 23, 64, 129 }) {
+            const int64_t       total_rows = 45;
+            const int64_t       kc         = (ic + kb - 1) / kb;
+            std::vector<int8_t> input      = generateRandomNumbers<int8_t>(total_rows * ic);
+            int8_t              pad        = -7;
+            for (int64_t r = 0; r < dilation; ++r) {
+                const int64_t                slide = (r * 3) % mb;
+                const int64_t                rows  = total_rows > r ? (total_rows - r + dilation - 1) / dilation : 0;
+                const int64_t                mc    = (rows + slide + mb - 1) / mb + 1;
+                std::vector<int8_t>          actual(mc * kc * tile_bytes, 0x5a);
+                auto                         expected = actual;
+                const std::array<int64_t, 2> in_stride{ ic * dilation, 1 };
+                const std::array<int64_t, 2> out_stride{ kc * tile_bytes, tile_bytes };
+                const std::array<int64_t, 4> out_size{ mc, kc, mb, kb };
+                native(input.data() + r * ic, 0, in_stride, actual.data(), 0, out_stride, { rows, ic }, out_size,
+                       { slide, 0 }, &pad);
+                ref(input.data() + r * ic, 0, in_stride, expected.data(), 0, out_stride, { rows, ic }, out_size,
+                    { slide, 0 }, &pad);
+                CheckValue(actual, expected);
+            }
+        }
+    }
+}
+
 // Test suite 4: MB=16, NB=8, fp16
 // Slide range: 1 ~ 15 (MB-1)
 //REGISTER_IME2_PACKSlide_TEST(X16M16N8P0P0, _spe_fp16_, _spe_fp16_, 16, 8, false, false);
