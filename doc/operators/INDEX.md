@@ -1,6 +1,6 @@
 # spine-kernel 接口索引
 
-**OpenKernelFormat 0.3**　主库 0.5.0 · `384b00c` · C++17 · 79 个内核名
+**OpenKernelFormat 0.3**　主库 0.5.0 · `384b00c` · C++17 · 77 个内核名
 
 [按需求选算子](#常用需求) · [按名称查接口](#专题导航) · [最小调用](#最小调用) · [13 个完整示例](#完整示例)
 
@@ -21,11 +21,11 @@
 | [规约](#规约) · [专题](reduce.md) | 14 | 14 | 8 | 0 | 0 |
 | [归一化与旋转位置编码](#归一化与旋转位置编码) · [专题](normalization.md) | 10 | 10 | 9 | 0 | 0 |
 | [池化与插值](#池化与插值) · [专题](pool_resize.md) | 5 | 5 | 5 | 0 | 0 |
-| [打包与解包](#打包与解包) · [专题](pack.md) | 9 | 8 | 5 | 0 | 8 |
+| [打包与解包](#打包与解包) · [专题](pack.md) | 8 | 7 | 5 | 0 | 7 |
 | [图像展开与还原](#图像展开与还原) · [专题](image_transform.md) | 6 | 6 | 4 | 0 | 4 |
 | [矩阵乘与量化](#矩阵乘与量化) · [专题](matrix.md) | 7 | 7 | 2 | 2 | 6 |
-| [直接卷积与深度卷积](#直接卷积与深度卷积) · [专题](convolution.md) | 7 | 6 | 3 | 1 | 3 |
-| 合计 | 79 | 77 | 52 | 3 | 26 |
+| [直接卷积与深度卷积](#直接卷积与深度卷积) · [专题](convolution.md) | 6 | 5 | 3 | 1 | 2 |
+| 合计 | 77 | 75 | 52 | 3 | 24 |
 
 后端列按公共工厂候选计数。同一接口可有多个后端。各专题表格的直调列仅表示头文件声明，实际可用性以具体条件为准。`stable` 仅覆盖列出的已核对组合及使用限制，`experimental` 和 `unverified` 不能直接承诺可用。本版未将任何入口标记为 `deprecated`。
 
@@ -112,7 +112,6 @@
 | [`spe_pack_v2`](pack.md#spe_pack_v2) | `get_spe_pack_function_v2` | scalar、rvv、ime2 | ime2 → rvv → scalar | `stable` |
 | [`spe_pack_dnn_32x8`](pack.md#spe_pack_dnn_32x8) | `get_spe_pack_dnn_32x8_function` | ime2 | ime2 | `stable` |
 | [`spe_pack_slide`](pack.md#spe_pack_slide) | `get_spe_pack_slide_function` | scalar、rvv、ime2 | ime2 → rvv → scalar | `stable`、`unverified` |
-| [`spe_pack_slide_shuffle`](pack.md#spe_pack_slide_shuffle) | `get_spe_pack_slide_shuffle_function` | scalar | ime2 → scalar | `stable` |
 | [`spe_pack_slide_v2`](pack.md#spe_pack_slide_v2) | `get_spe_pack_slide_function_v2` | scalar、rvv、ime2 | ime2 → rvv → scalar | `stable` |
 | [`spe_repack`](pack.md#spe_repack) | `get_spe_repack_function` | rvv | rvv → scalar | `stable` |
 | [`spe_shuffle_pack_x4`](pack.md#spe_shuffle_pack_x4) | `get_spe_shuffle_pack_x4_function` | scalar、ime2 | ime2 → scalar | `stable` |
@@ -145,7 +144,6 @@
 
 | 内核 | 工厂 | 直调声明 | 工厂候选顺序 | 涉及状态 |
 | --- | --- | --- | --- | --- |
-| [`spe_direct_conv1d_quantize_channel`](convolution.md#spe_direct_conv1d_quantize_channel) | `get_spe_direct_conv1d_quantize_channel_function` | scalar、ime2 | ime2 → scalar | `stable` |
 | [`spe_direct_conv2d`](convolution.md#spe_direct_conv2d) | `get_spe_direct_conv2d_function` | scalar、ime2 | ime2 → scalar | `stable` |
 | [`spe_direct_conv2d_quantize_channel`](convolution.md#spe_direct_conv2d_quantize_channel) | `get_spe_direct_conv2d_quantize_channel_function` | scalar、ime1、ime2 | ime2 → ime1 → scalar | `stable`、`unverified` |
 | [`spe_direct_conv2d_quantize_single`](convolution.md#spe_direct_conv2d_quantize_single) | `get_spe_direct_conv2d_quantize_single_function` | scalar、ime1 | 缺少工厂定义 | `unverified` |
@@ -423,7 +421,7 @@ int main() {
 | 直接卷积 | [OKF-011 半精度输出跨块覆盖](convolution.md#okf-011) · [OKF-015 单比例工厂缺定义](convolution.md#okf-015) · [步幅 2 测试输入不足](convolution.md#fp16-conv2d) |
 | 深度卷积 | [OKF-012 局部变量自初始化](convolution.md#okf-012) · [OKF-013 RVV 25 路裁剪](convolution.md#okf-013) · [OKF-014 RVV 49 路通道起点](convolution.md#okf-014) |
 
-另有两处选路例外。[Col2Im](image_transform.md#spe_col2im_nwc) 的特定量化键即使传 `march=0` 也可能命中 RVV。[Slide Shuffle](pack.md#spe_pack_slide_shuffle) 只公开 scalar 直调，工厂还可命中 IME2。
+另有一处选路例外。[Col2Im](image_transform.md#spe_col2im_nwc) 的特定量化键即使传 `march=0` 也可能命中 RVV。
 
 ## 构建与验证
 

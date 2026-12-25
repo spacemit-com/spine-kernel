@@ -8,63 +8,7 @@
 
 ## 接口
 
-[spe_direct_conv1d_quantize_channel](#spe_direct_conv1d_quantize_channel) · [spe_direct_conv2d](#spe_direct_conv2d) · [spe_direct_conv2d_quantize_channel](#spe_direct_conv2d_quantize_channel) · [spe_direct_conv2d_quantize_single](#spe_direct_conv2d_quantize_single) · [spe_dwconv2d_nc](#spe_dwconv2d_nc) · [spe_dwconv_nc](#spe_dwconv_nc) · [spe_dwconv_nc_quantize_channel](#spe_dwconv_nc_quantize_channel)
-
-### spe_direct_conv1d_quantize_channel
-
-[IME2 物理宽度与逐列参数容量](#ime2-量化直卷积)
-
-**nn**　直调 `scalar、ime2`　工厂 `ime2 → scalar`　`stable`
-
-**语义**　对每个批次、输出位置和输出通道，沿 `kernel_w` 个相邻位置及输入通道做 int8 点积，以 int32 累加。scalar 将累加值转成 float，加可选列补偿，再乘逐输出通道的比例、加可选偏置并按浮点上下界裁剪。输出为 float。
-
-**调用约束**　`restricted`。`b,m,n,k` 依次为批次数、输出宽度、输出通道数和输入通道数。令 `kc=ceil(k/16)`。特征按 `[b,宽度块,kc,16,16]` 打包，权重按 `[输出通道块,kc,kernel_w,32,16]` 打包。`feature_stride[0]`、`[1]` 分别跨批次和宽度块，`weight_stride[0]` 跨输出通道块，内部 K 块连续。输出 `[b,m,n]` 的两个字节步长跨批次、位置，通道连续。步幅为 1，输入须覆盖至少 `m+kernel_w-1` 个位置，边界填充和通道尾部由调用者准备。
-
-**特化与陷阱**　块为 `{16,32,16}`，核宽仅有 3、7、11。`epilogue` 指向 `spe_epilogue_params_t<float>`，提供有效 `ReQuantAndDeQuant.scale` 和浮点裁剪界限。比例、偏置、列补偿均按 `n_start/32` 及各自的块间字节步长索引。`m_start` 不能替代输入地址偏移。
-
-**查找示例**　`get_spe_direct_conv1d_quantize_channel_function(0, typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 3, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT)`。
-
-<details><summary>接口与模板参数 · get_spe_direct_conv1d_quantize_channel_function</summary>
-
-```cpp
-// scalar, ime2
-template <typename feature_type, typename weight_type, typename out_type, typename kernel_block,
-          size_t kernel_w, size_t epilogue_type>
-void spe_direct_conv1d_quantize_channel(void *feature, int64_t feature_offset,
-                                        const std::array<int64_t, 3> &feature_stride, void *weight,
-                                        int64_t weight_offset,
-                                        const std::array<int64_t, 2> &weight_stride, void *out,
-                                        int64_t out_offset, const std::array<int64_t, 2> &out_stride,
-                                        int64_t b, int64_t m, int64_t n, int64_t k, int64_t m_start,
-                                        int64_t n_start, void *epilogue);
-
-// mlir::speir::spekernel
-spe_direct_conv1d_quantize_channel_function_def get_spe_direct_conv1d_quantize_channel_function(
-    const uint64_t march, const std::type_info &in_dtype, const std::type_info &weight_dtype,
-    const std::type_info &out_dtype, std::array<int, 3> kernel_block, size_t kernel_w,
-    size_t epilogue_type);
-
-// 工厂返回的可调用类型
-using spe_direct_conv1d_quantize_channel_function_def = std::function<void(
-    void *feature, int64_t feature_offset, const std::array<int64_t, 3> &feature_stride, void *weight,
-    int64_t weight_offset, const std::array<int64_t, 2> &weight_stride, void *out, int64_t out_offset,
-    const std::array<int64_t, 2> &out_stride, int64_t b, int64_t m, int64_t n, int64_t k,
-    int64_t m_start, int64_t n_start, void *epilogue)>;
-```
-
-</details>
-
-<details><summary>工厂查找参数与状态（6 组后端条件）</summary>
-
-省略首参 `march`。其余参数依次为 `in_dtype, weight_dtype, out_dtype, kernel_block, kernel_w, epilogue_type`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 11, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | `#1177`、`#1180` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 7, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | `#1178`、`#1181` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 3, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | `#1179`、`#1182` |
-
-</details>
+[spe_direct_conv2d](#spe_direct_conv2d) · [spe_direct_conv2d_quantize_channel](#spe_direct_conv2d_quantize_channel) · [spe_direct_conv2d_quantize_single](#spe_direct_conv2d_quantize_single) · [spe_dwconv2d_nc](#spe_dwconv2d_nc) · [spe_dwconv_nc](#spe_dwconv_nc) · [spe_dwconv_nc_quantize_channel](#spe_dwconv_nc_quantize_channel)
 
 ### spe_direct_conv2d
 
@@ -145,6 +89,7 @@ using spe_direct_conv2d_function_def = std::function<void(
 | 8×16×8 | 1 | 3×3 | 2、2 | `int8_t` 或 `float` | IME1 |
 | 8×8×8 | 2 | 3×3 | 1、1 | `int8_t` 或 `float` | IME1 |
 | 16×4×8 或 16×8×8 | 1 | 3×3 | 1、1 | `int8_t` | IME1 |
+| 16×32×16 | 1 | 1×N（N≥2） | 1、1 | `int8_t` 或 `float` | IME2 |
 | 16×32×16 | 1 | 3×3 | 1、1 或 2、2 | `int8_t` | IME2 |
 | 16×32×16 | 1 | 5×5 | 1、1 | `int8_t` | IME2 |
 | 16×32×16 | 1 | 7×7 | 2、2 | `int8_t` | IME2 |
@@ -211,6 +156,8 @@ using spe_direct_conv2d_quantize_channel_function_def = std::function<void(
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1203`、`#1225` |
 | `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1204`、`#1226` |
 | `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `unverified` | `#1205`、`#1227` |
+| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {1, N} (N>=2), {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | 动态 `kernel_w` |
+| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {1, N} (N>=2), {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 动态 `kernel_w` |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {5, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1206`、`#1229` |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {7, 7}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1207`、`#1228` |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 32, 16}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1208`、`#1230` |
@@ -507,7 +454,7 @@ using spe_dwconv_nc_quantize_channel_function_def = std::function<void(
 
 令 `q(x,b)=ceil(x/b)`。输入通道块数 `kc=q(k,kb)`，输出通道块数 `nc=q(n,nb)`。
 
-[`spe_direct_conv1d_quantize_channel`](#spe_direct_conv1d_quantize_channel) 的输入宽至少 `m+kernel_w-1`。[`spe_direct_conv2d`](#spe_direct_conv2d) 和 [`spe_direct_conv2d_quantize_channel`](#spe_direct_conv2d_quantize_channel) 按实际窗口预留输入平面。对膨胀 1 的连续布局，输入高宽至少为 `H=(h-1)*stride_h+kh`、`W=(m-1)*stride_w+kw`，令物理宽度块数 G 至少为 `q(W,mb)`，再核对具体实现的预读范围。特征按 `[b,H,G,kc,mb,kb]`、权重按 `[nc,kc,kh,kw,nb,kb]` 预留，分别乘对应元素字节数。另备输出、偏置和所选量化参数，参见[直接卷积程序](#fp16-直接卷积示例)。[`spe_direct_conv2d_quantize_single`](#spe_direct_conv2d_quantize_single) 的工厂缺定义，工作区和参数布局均未知。
+[`spe_direct_conv2d`](#spe_direct_conv2d) 和 [`spe_direct_conv2d_quantize_channel`](#spe_direct_conv2d_quantize_channel) 按实际窗口预留输入平面。对膨胀 1 的连续布局，输入高宽至少为 `H=(h-1)*stride_h+kh`、`W=(m-1)*stride_w+kw`，令物理宽度块数 G 至少为 `q(W,mb)`，再核对具体实现的预读范围。特征按 `[b,H,G,kc,mb,kb]`、权重按 `[nc,kc,kh,kw,nb,kb]` 预留，分别乘对应元素字节数。另备输出、偏置和所选量化参数，参见[直接卷积程序](#fp16-直接卷积示例)。[`spe_direct_conv2d_quantize_single`](#spe_direct_conv2d_quantize_single) 的工厂缺定义，工作区和参数布局均未知。
 
 ### IME2 步幅 2 的额外预读
 
@@ -519,7 +466,7 @@ using spe_dwconv_nc_quantize_channel_function_def = std::function<void(
 
 宽度块数还要覆盖内核主动读入的下一块。以下是预留建议，按整块初始化尾部并按实际物理布局填写步长。
 
-- 1D 的 3、7、11 宽内核会读取[下一块](../../src/ime2/inner-kernel/spe_direct_conv1d_quantize_channel_inner_kernel.h#L94)。每个样本建议按 `q(m,16)+1` 块准备，每块 `kc*16*16` 字节。
+- 1×N（N≥2、步幅 1、块 `{16,32,16}`）的通用滑窗内核每次最多跨 `ceil((N-1)/16)` 个后续宽度块，仅在剩余有效核宽需要下一块时才读取；每行需按 `q(m + N - 1, 16)`（不少于 `q(m, 16) + ceil((N - 1) / 16)`）块准备，每块 `kc*16*16` 字节，且支持任意非零 `out_stride[2]`（如扩张卷积跨步写回）。
 - 2D 的 [7×7、步幅 2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1969) 和 [8 列块、slide_h=2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1396) 都有跨块读取，分别见[加载 a3](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L1094)和[加载 a2](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L785)。每行建议保留 `max(q(W,mb),q(m,8)+1)` 块，mb 分别为 16 和 8。另核对[注册组合及尺寸限制](#spe_direct_conv2d_quantize_channel)。
 - 逐列比例、补偿和启用的偏置按完整输出通道块准备，起点为 0 且紧排时每数组 `nc*nb` 项。例如 7×7 会[加载整向量比例](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1992)，不能只按最后一块的有效列数准备。
 

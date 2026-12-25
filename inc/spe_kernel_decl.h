@@ -505,14 +505,6 @@ struct spe_kernel_block_m16n16k16 {
                     int64_t out_offset, const std::array<int64_t, 2> & out_stride,                      \
                     const std::array<int64_t, 2> & in_size, const std::array<int64_t, 4> & out_size, void * pad_raw);
 
-#define OP_DECL_PACK_SLIDE_SHUFFLE                                                                                 \
-    template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, bool perm_inner,            \
-              bool perm_outer>                                                                                     \
-    void spe_pack_slide_shuffle(void * in, int64_t in_offset, const std::array<int64_t, 2> & in_stride,            \
-                                const MemRef2D * outs, const std::array<int64_t, 2> & in_size,                     \
-                                const std::array<int64_t, 4> * out_sizes, const std::array<int64_t, 2> & in_slide, \
-                                int64_t dilation, void * pad_raw);
-
 #define OP_DECL_SHUFFLE_PACK_X4                                                                                  \
     template <size_t nb, size_t kb>                                                                              \
     void spe_shuffle_pack_x4(void * in, int64_t in_offset, const std::array<int64_t, 2> & in_stride, void * out, \
@@ -548,15 +540,6 @@ struct spe_kernel_block_m16n16k16 {
         int64_t weight_offset, const std::array<int64_t, 4> & weight_stride, void * out, int64_t out_offset,         \
         const std::array<int64_t, 3> & out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,            \
         int64_t m_start, int64_t n_start, void * epilogue);
-
-#define OP_DECL_DIRECT_CONV1D_QUANTIZE_CHANNEL                                                                        \
-    template <typename feature_type, typename weight_type, typename out_type, typename kernel_block, size_t kernel_w, \
-              size_t epilogue_type>                                                                                   \
-    void spe_direct_conv1d_quantize_channel(                                                                          \
-        void * feature, int64_t feature_offset, const std::array<int64_t, 3> & feature_stride, void * weight,         \
-        int64_t weight_offset, const std::array<int64_t, 2> & weight_stride, void * out, int64_t out_offset,          \
-        const std::array<int64_t, 2> & out_stride, int64_t b, int64_t m, int64_t n, int64_t k, int64_t m_start,       \
-        int64_t n_start, void * epilogue);
 
 #define OP_DECL_MMT4D_REPACK_QUANTIZE                                                                               \
     template <typename lhs_type, typename rhs_type, typename out_type, typename kernel_block, size_t epilogue_type> \
@@ -880,12 +863,10 @@ OP_DECL_IM2COL;
 OP_DECL_PATCH_EMBEDDING_PACK_3D_V2;
 OP_DECL_COL2IM_NWC;
 OP_DECL_UNPACK;
-OP_DECL_PACK_SLIDE_SHUFFLE;
 OP_DECL_SHUFFLE_PACK_X4;
 OP_DECL_DIRECT_CONV2D;
 OP_DECL_DIRECT_CONV2D_QUANTIZE_SINGLE;
 OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
-OP_DECL_DIRECT_CONV1D_QUANTIZE_CHANNEL;
 OP_DECL_MMT4D_REPACK_QUANTIZE;
 OP_DECL_MMT4D_REPACK;
 OP_DECL_CONCAT_QUANTIZE;
@@ -968,7 +949,6 @@ OP_DECL_UNPACK;
 OP_DECL_SHUFFLE_PACK_X4;
 OP_DECL_DIRECT_CONV2D;
 OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
-OP_DECL_DIRECT_CONV1D_QUANTIZE_CHANNEL;
 OP_DECL_MMT4D_REPACK_QUANTIZE;
 OP_DECL_MMT4D_REPACK;
 OP_DECL_SPLIT;

@@ -8,7 +8,7 @@
 
 ## 接口
 
-[spe_pack](#spe_pack) · [spe_pack_v2](#spe_pack_v2) · [spe_pack_dnn_32x8](#spe_pack_dnn_32x8) · [spe_pack_slide](#spe_pack_slide) · [spe_pack_slide_shuffle](#spe_pack_slide_shuffle) · [spe_pack_slide_v2](#spe_pack_slide_v2) · [spe_repack](#spe_repack) · [spe_shuffle_pack_x4](#spe_shuffle_pack_x4) · [spe_unpack](#spe_unpack)
+[spe_pack](#spe_pack) · [spe_pack_v2](#spe_pack_v2) · [spe_pack_dnn_32x8](#spe_pack_dnn_32x8) · [spe_pack_slide](#spe_pack_slide) · [spe_pack_slide_v2](#spe_pack_slide_v2) · [spe_repack](#spe_repack) · [spe_shuffle_pack_x4](#spe_shuffle_pack_x4) · [spe_unpack](#spe_unpack)
 
 ### spe_pack
 
@@ -357,57 +357,11 @@ using spe_pack_slide_function_def = std::function<void(
 
 </details>
 
-### spe_pack_slide_shuffle
-
-**layout**　直调 `scalar`　工厂 `ime2 → scalar`　`stable`
-
-**语义**　按行号模 `dilation` 分组，再对每组独立做单字节 16×16 的移位打包。对非负行移位，第 `g` 组逻辑行 `r` 取原行 `g+r*dilation-in_slide[0]`。落在输入之外的坐标填充。各组分别从自己的第 0 个物理块开始。
-
-**调用约束**　`restricted`。`outs` 和 `out_sizes` 各至少含 `dilation` 项。`outs[g]` 的 `ptr`、`offset` 和 `stride` 描述第 `g` 组的输出基址、字节偏移及两个块步长，`out_sizes[g]` 传 `{块行数,块列数,16,16}`。组间及与输入均不得重叠。跨后端请使用行内连续、列移位 0、组内行移位小于 16、块紧排且足够容纳移位后所有行的网格。IME2 对缺失行可能从 `pad_raw` 连续加载，提供整行相同填充字节。
-
-**特化与陷阱**　`get_spe_pack_slide_shuffle_function(0, 1, 1, 16, 16, false, false)` 选择 scalar。同一查找键加 IME2 位可选择 IME2，该后端没有公开的直调声明。K3 A100 上传入整行相同的填充值，按 6 组形状和移位、3 种分组、2 种填充值对比 scalar 和 IME2，每套构建的 72 次输出和前后保护区均通过。`dilation` 在调用时传递。scalar 仅接受 1、3、5，其他值不写输出。IME2 已注册的特化没有等价的入口检查，其他值不得跨架构类推。
-
-<details><summary>接口与模板参数 · get_spe_pack_slide_shuffle_function</summary>
-
-```cpp
-// scalar
-template <size_t in_element_bytes, size_t out_element_bytes, size_t mb, size_t nb, bool perm_inner,
-          bool perm_outer>
-void spe_pack_slide_shuffle(void *in, int64_t in_offset, const std::array<int64_t, 2> &in_stride,
-                            const MemRef2D *outs, const std::array<int64_t, 2> &in_size,
-                            const std::array<int64_t, 4> *out_sizes,
-                            const std::array<int64_t, 2> &in_slide, int64_t dilation, void *pad_raw);
-
-// mlir::speir::spekernel
-spe_pack_slide_shuffle_function_def
-get_spe_pack_slide_shuffle_function(const uint64_t march, const size_t in_element_bytes,
-                                    const size_t out_element_bytes, const size_t mb, const size_t nb,
-                                    const bool perm_inner, const bool perm_outer);
-
-// 工厂返回的可调用类型
-using spe_pack_slide_shuffle_function_def = std::function<void(
-    void *in, int64_t in_offset, const std::array<int64_t, 2> &in_stride, const MemRef2D *outs,
-    const std::array<int64_t, 2> &in_size, const std::array<int64_t, 4> *out_sizes,
-    const std::array<int64_t, 2> &in_slide, int64_t dilation, void *pad_raw)>;
-```
-
-</details>
-
-<details><summary>工厂查找参数与状态（2 组后端条件）</summary>
-
-省略首参 `march`。其余参数依次为 `in_element_bytes, out_element_bytes, mb, nb, perm_inner, perm_outer`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `1, 1, 16, 16, false, false` | scalar、ime2 | `stable` | `#758`、`#759` |
-
-</details>
-
 ### spe_pack_slide_v2
 
 **layout**　直调 `scalar、rvv、ime2`　工厂 `ime2 → rvv → scalar`　`stable`
 
-**语义**　对 `spe_pack_v2` 增加二维逻辑移位 `slide`。按块内逻辑坐标反查输入，移位后的行或列小于 0、达到或超过输入尺寸时写入填充值。scalar 依据视图块内下标复制字节，外层 `ColMajor` 时交换两个物理网格轴。
+**语义**　对 `spe_pack_v2` 增加二维逻辑移位 `slide`。按块内逻辑坐标反查输入，移位后的行或列小于 0、达到或超过输入尺寸时写入填充值。scalar 依据视图块内下标复制字节，外层 `ColMajor` 时交换两个物理网格轴。支持任意满足 `in_stride[0] >= in_size[1] * sizeof(T)`、`in_stride[1] == sizeof(T)` 的非紧排行步长（例如扩张卷积按 `dilation * row_stride` 跨行打包），无需专用 shuffle 接口。
 
 **调用约束**　`restricted`。输入、输出视图要求和步长单位沿用 `spe_pack_v2`，填充值有效且等宽。直接入口给两维物理网格，工厂返回的适配器接收四维输出尺寸、两维移位和填充指针。源与目标不重叠。登记的 RVV 与 IME2 路径在 `slide[0]` 不属于 `[0,mb)`、`slide[1]!=0` 或行连续与块紧排检查失败时，转入 scalar V2。
 
@@ -638,7 +592,7 @@ using spe_unpack_function_def =
 打包结果是输出，保留到下游读完。令 `G0,G1` 为实际传入的两个物理块数，每块 `T=mb*nb*B` 字节。紧排输出共 `G0*G1*T` 字节，块步长为 `{G1*T,T}`。保留整块尾部。输入、输出和只读填充值分开。
 
 - [`spe_pack`](#spe_pack)、[`spe_pack_v2`](#spe_pack_v2) 的标准网格为 `q(M,mb)*q(N,nb)`。外层转置时交换两轴，块内转置改变元素顺序。[`spe_pack_slide`](#spe_pack_slide)、[`spe_pack_slide_v2`](#spe_pack_slide_v2) 以调用方网格为准，若要完整容纳正移位后的数据，先给逻辑尺寸加上相应位移再分块。四者均备一个等宽填充值，即使整除也可能[提前读取](../../src/scalar/spe_pack.cc#L16)。
-- [`spe_pack_dnn_32x8`](#spe_pack_dnn_32x8) 每块 512 字节。[IME2 尾行](../../src/ime2/inner-kernel/spe_pack_dnn_32x8_inner_kernel.h#L398)可能连续读 pad，建议填满一整行，按 `8*q(N,8)` 个 FP16 预留。[`spe_pack_slide_shuffle`](#spe_pack_slide_shuffle) 的 `outs`、`out_sizes` 各有 dilation 项，每组按自己网格乘 256 字节，组间独立。[IME2 缺行](../../src/ime2/inner-kernel/spe_pack_slide_shuffle_inner_kernel.h#L279)亦建议备满整行相同字节，按各组最大块列数乘 16 预留。
+- [`spe_pack_dnn_32x8`](#spe_pack_dnn_32x8) 每块 512 字节。[IME2 尾行](../../src/ime2/inner-kernel/spe_pack_dnn_32x8_inner_kernel.h#L398)可能连续读 pad，建议填满一整行，按 `8*q(N,8)` 个 FP16 预留。
 - [`spe_repack`](#spe_repack) 的输入尺寸按 8×8 块计，每块 `64*B`，输出按目标块计，并备一个等宽填充值。[`spe_unpack`](#spe_unpack) 常用双行序读取刚好覆盖输出的完整块网格，输出按 M×N 裁切。scalar 双转置会写完整转置块，必须保留尾部。IME2 单字节 8×8 的跨块风险另见[故障复盘](#okf-006)。
 - [`spe_shuffle_pack_x4`](#spe_shuffle_pack_x4) 每输入行需 `q(K,2)` 字节（紧排），输出至少 `q(N,32)*q(K,16)` 块，每块 256 字节。配对轴由 K 变为 N，缺失半字节补零，无外部 pad。
 
@@ -662,7 +616,6 @@ using spe_unpack_function_def =
 在[五套成功的交叉构建](INDEX.md#构建代号)上核对了 K3 X100 和 A100 的分派与输出。每套构建在两类核簇各通过 7 个 `SpePackContract` 用例。
 
 - [Pack V1](#spe_pack) 的 2、4 字节 8×8 块在两类核簇都命中 RVV。[单字节 V2](#spe_pack_v2) 在 X100 选 RVV，在 A100 选 scalar。偏移 6、8 字节均通过，偏移 6 时 RVV 包装层内部可回退 scalar。
-- [Slide Shuffle](#spe_pack_slide_shuffle) 在 A100 上覆盖 6 组形状与移位、分组 1/3/5、填充值 −113/0、scalar 与 IME2，共 72 次全部通过。IME2 需要整行填充值。首轮只分配了 1 字节，结果已排除。
 - [标量对照](TEMPLATE.md#标量对照)包含 Pack 和 Unpack 的 40 个键、80 例。双转置 Unpack 只测完整块。
 
 ## 已知问题与复现

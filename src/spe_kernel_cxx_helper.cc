@@ -632,25 +632,6 @@ spe_repack_function_def get_spe_repack_function(const uint64_t march,
     return nullptr;
 }
 
-spe_pack_slide_shuffle_function_def get_spe_pack_slide_shuffle_function(const uint64_t march,
-                                                                        const size_t   in_element_bytes,
-                                                                        const size_t   out_element_bytes,
-                                                                        const size_t   mb,
-                                                                        const size_t   nb,
-                                                                        const bool     perm_inner,
-                                                                        const bool     perm_outer) {
-    spe_pack_slide_shuffle_function_def func;
-    RISCV_IME2_FUNC_INSTANCE(func,
-                             ime2::get_spe_pack_slide_shuffle_function(march, in_element_bytes, out_element_bytes, mb,
-                                                                       nb, perm_inner, perm_outer),
-                             pack_slide_shuffle_ime2);
-    GENERIC_FUNC_INSTANCE(func,
-                          scalar::get_spe_pack_slide_shuffle_function(march, in_element_bytes, out_element_bytes, mb,
-                                                                      nb, perm_inner, perm_outer),
-                          pack_slide_shuffle_scalar);
-    return nullptr;
-}
-
 spe_shuffle_pack_x4_function_def get_spe_shuffle_pack_x4_function(const uint64_t march,
                                                                   const size_t   nb,
                                                                   const size_t   kb) {
@@ -711,26 +692,6 @@ spe_direct_conv2d_quantize_channel_function_def get_spe_direct_conv2d_quantize_c
                               march, in_dtype, weight_dtype, out_dtype, kernel_block, slide_h, kernel_shape, strides,
                               dilations, epilogue_type),
                           direct_conv2d_quantize_channel_scalar);
-    return nullptr;
-}
-
-spe_direct_conv1d_quantize_channel_function_def get_spe_direct_conv1d_quantize_channel_function(
-    const uint64_t         march,
-    const std::type_info & in_dtype,
-    const std::type_info & weight_dtype,
-    const std::type_info & out_dtype,
-    std::array<int, 3>     kernel_block,
-    size_t                 kernel_w,
-    size_t                 epilogue_type) {
-    spe_direct_conv1d_quantize_channel_function_def func;
-    RISCV_IME2_FUNC_INSTANCE(func,
-                             ime2::get_spe_direct_conv1d_quantize_channel_function(
-                                 march, in_dtype, weight_dtype, out_dtype, kernel_block, kernel_w, epilogue_type),
-                             direct_conv1d_quantize_channel_ime2);
-    GENERIC_FUNC_INSTANCE(func,
-                          scalar::get_spe_direct_conv1d_quantize_channel_function(
-                              march, in_dtype, weight_dtype, out_dtype, kernel_block, kernel_w, epilogue_type),
-                          direct_conv1d_quantize_channel_scalar);
     return nullptr;
 }
 
