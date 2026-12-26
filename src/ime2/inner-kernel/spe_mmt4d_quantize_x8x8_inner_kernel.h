@@ -121,6 +121,55 @@ SPINE_FORCE_INLINE void _spe_mmt4d_quantize_s8s8f32_m16n32k16_dq_col_row_sum_bia
                      : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8");
 }
 
+// C is already clipped and in row order. Convert to the residual type
+// before adding it. Load only live columns before the possibly aliased store.
+template <typename Out>
+SPINE_FORCE_INLINE void mmt4d_dequant_add(const void * lhs,
+                                          const void * rhs,
+                                          const void * cols,
+                                          const void * bias,
+                                          const void * rows,
+                                          const void * scale,
+                                          const Out *  res,
+                                          int64_t      rs,
+                                          Out *        out,
+                                          int64_t      os,
+                                          int64_t      kc,
+                                          int64_t      mr,
+                                          int64_t      nr,
+                                          float        lo,
+                                          float        hi) {
+    // clang-format off
+#define SPE_DQ_ADD(POST, TYPE, LOAD, STORE) \
+    __asm__ volatile(MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_PREPROCESS \
+                     MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_COMPUTE_ROWSUM \
+                     POST \
+                     "vsetvli t0, %[nr], " TYPE ", ta, ma\n\t" \
+                     ".irp v, v16,v17,v18,v19,v20,v21,v22,v23,v24,v25,v26,v27,v28,v29,v30,v31\n\t" \
+                     LOAD " v0, (%[res])\n\t" \
+                     "add %[res], %[res], %[rs]\n\t" \
+                     "vfadd.vv v0, \\v, v0\n\t" \
+                     STORE " v0, (%[out])\n\t" \
+                     "add %[out], %[out], %[os0]\n\t" \
+                     "addi %[mr], %[mr], -1\n\t" \
+                     "beqz %[mr], 9f\n\t" \
+                     ".endr\n\t9:\n\t" \
+                     : [mr] "+&r"(mr), [res] "+&r"(res), [out] "+&r"(out) \
+                     : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [scale] "r"(scale), [rs] "r"(rs), \
+                       [os0] "r"(os), [bias] "r"(bias), [rowsum] "r"(rows), [col_sum] "r"(cols), \
+                       [min_f] "f"(lo), [max_f] "f"(hi), [nr] "r"(nr) \
+                     : "memory","cc","t0","t1","t2","t3","t4","s1","s2","s3","s4","s5","s6","s7","s8", \
+                       "v0","v1","v2","v3","v4","v5","v6","v7","v8","v9","v10","v11","v12","v13","v14","v15", \
+                       "v16","v17","v18","v19","v20","v21","v22","v23","v24","v25","v26","v27","v28","v29","v30","v31")
+    // clang-format on
+    if constexpr (std::is_same_v<Out, float>) {
+        SPE_DQ_ADD(MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_POSTPROCESS_DQ, "e32, m1", "vle32.v", "vse32.v");
+    } else {
+        SPE_DQ_ADD(MMT4D_QUANTIZE_X8X8_S16x32x16_STAGE_POSTPROCESS_DQ_F16, "e16, mf2", "vle16.v", "vse16.v");
+    }
+#undef SPE_DQ_ADD
+}
+
 SPINE_FORCE_INLINE void _spe_mmt4d_quantize_s8s8f16_m16n32k16_dq_col_row_sum_bias_clip(const void * lhs,
                                                                                        const void * rhs,
                                                                                        const void * col_sum,

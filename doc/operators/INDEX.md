@@ -132,6 +132,7 @@
 
 | 内核 | 工厂 | 直调声明 | 工厂候选顺序 | 涉及状态 |
 | --- | --- | --- | --- | --- |
+| [`spe_mmt4d_add_quantize_v2`](matrix.md#spe_mmt4d_add_quantize_v2) | `get_spe_mmt4d_add_quantize_function_v2` | scalar、ime1、ime2 | ime2 → ime1 → scalar | `stable` |
 | [`spe_mmt4d_quantize_v2`](matrix.md#spe_mmt4d_quantize_v2) | `get_spe_mmt4d_quantize_function_v2` | scalar、ime1、ime2 | ime2 → ime1 → scalar | `stable`、`unverified` |
 | [`spe_mmt4d`](matrix.md#spe_mmt4d) | `get_spe_mmt4d_function` | scalar、ime2 | ime2 → scalar | `stable` |
 | [`spe_mmt4d_quantize`](matrix.md#spe_mmt4d_quantize) | `get_spe_mmt4d_quantize_function` | scalar、ime1、ime2 | ime2 → ime1 → scalar | `stable`、`unverified` |

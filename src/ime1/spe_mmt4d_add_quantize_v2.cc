@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-#include "spe_kernel_helper.h"
+#include "spe_mmt4d_quantize_x8x8_dequant_inner_kernel.h"
 #include "spe_mmt4d_quantize_x8x8_requant_inner_kernel.h"
 
 #include <algorithm>
@@ -27,59 +27,55 @@ auto spe_mmt4d_add_quantize_v2(lhs_type lhs,
     constexpr int64_t mb = lhs_type::logical_tile_r, nb = rhs_type::logical_tile_r, kb = lhs_type::logical_tile_c;
     static_assert(mb == 8 && nb == 16 && kb == 8 && is_dense_tile<out_type>,
                   "IME1 quantized MMT4D add needs M8N16K8 tiles and dense output");
-    static_assert(epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT ||
+    constexpr bool hp = epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT ||
+                        epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT;
+    constexpr bool dequant = epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT ||
+                             epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT;
+    static_assert(dequant || epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT ||
                       epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT,
                   "unsupported IME1 quantized MMT4D add epilogue");
     if (m <= 0 || n <= 0) {
         return;
     }
 
-    const int64_t kc  = (k + kb - 1) / kb;
-    const auto &  p   = static_cast<const spe_epilogue_params_t<float> *>(epilogue)->parameters;
-    const auto &  add = p.InplaceAddOrMul;
-
-    if constexpr (epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT) {
-        const auto min_f = static_cast<_spe_fp16_>(p.MinMaxClip.f_min_value);
-        const auto max_f = static_cast<_spe_fp16_>(p.MinMaxClip.f_max_value);
-        for (int64_t mi = 0; mi < m; mi += mb) {
-            const auto *  a  = byte_offset(lhs.data(), (mi / mb) * lhs_stride[0]);
-            const auto *  r  = byte_offset(out_rhs.data(), (mi / mb) * out_rhs_stride[0]);
-            auto *        c  = byte_offset(out.data(), (mi / mb) * out_stride[0]);
-            const int64_t mr = std::min(m - mi, mb);
-            for (int64_t ni = 0; ni < n; ni += nb) {
-                const auto *  b     = byte_offset(rhs.data(), (ni / nb) * rhs_stride[0]);
-                const int64_t nc    = (epilogue_n_offset + ni) / nb;
-                const auto *  scale = byte_offset(p.ReQuantAndDeQuant.scale, nc * p.ReQuantAndDeQuant.scale_stride_0);
-                const auto *  bias =
-                    p.AddBias.bias ? byte_offset(p.AddBias.bias, nc * p.AddBias.bias_stride_0) : nullptr;
-                _spe_mmt4d_quantize_s8s8s8_m8n16k8_exact_rq_hp_bias_clip_add(
-                    a, b, r + ni, c + ni, scale, bias, kc, mr, std::min(n - ni, nb), out_rhs_stride[1], out_stride[1],
-                    add.rhs_zero_point, add.rhs_scale, add.out_zero_point, add.out_scale, max_f, min_f);
-            }
-        }
-    } else {
-        // Fold the two zero points in the same FP32 order as the IME2 ordinary epilogue.
-        const float rhs_out_scale = add.rhs_scale * add.out_scale;
-        const float tail_zp       = add.out_zero_point - add.rhs_zero_point * rhs_out_scale;
-        for (int64_t mi = 0; mi < m; mi += mb) {
-            const auto *  a  = byte_offset(lhs.data(), (mi / mb) * lhs_stride[0]);
-            const auto *  r  = byte_offset(out_rhs.data(), (mi / mb) * out_rhs_stride[0]);
-            auto *        c  = byte_offset(out.data(), (mi / mb) * out_stride[0]);
-            const int64_t mc = (epilogue_m_offset + mi) / mb;
-            const auto *  rows =
-                p.MMT4D.rows_sum ? byte_offset(p.MMT4D.rows_sum, mc * p.MMT4D.rows_sum_stride_0) : nullptr;
-            const int64_t mr = std::min(m - mi, mb);
-            for (int64_t ni = 0; ni < n; ni += nb) {
-                const auto *  b     = byte_offset(rhs.data(), (ni / nb) * rhs_stride[0]);
-                const int64_t nc    = (epilogue_n_offset + ni) / nb;
-                const auto *  cols  = byte_offset(p.MMT4D.cols_sum, nc * p.MMT4D.cols_sum_stride_0);
-                const auto *  scale = byte_offset(p.ReQuantAndDeQuant.scale, nc * p.ReQuantAndDeQuant.scale_stride_0);
-                const auto *  bias =
-                    p.AddBias.bias ? byte_offset(p.AddBias.bias, nc * p.AddBias.bias_stride_0) : nullptr;
-                _spe_mmt4d_quantize_s8s8s8_m8n16k8_exact_rq_colrow_bias_clip_add(
-                    a, b, r + ni, c + ni, cols, rows, scale, bias, kc, mr, std::min(n - ni, nb), out_rhs_stride[1],
-                    out_stride[1], p.MinMaxClip.f_min_value, p.MinMaxClip.f_max_value, add.out_scale, rhs_out_scale,
-                    tail_zp);
+    using Bound      = std::conditional_t<hp, _spe_fp16_, float>;
+    const int64_t kc = (k + kb - 1) / kb;
+    const auto &  p  = static_cast<const spe_epilogue_params_t<float> *>(epilogue)->parameters;
+    const auto    lo = static_cast<Bound>(p.MinMaxClip.f_min_value);
+    const auto    hi = static_cast<Bound>(p.MinMaxClip.f_max_value);
+    for (int64_t mi = 0; mi < m; mi += mb) {
+        const auto *  a  = byte_offset(lhs.data(), (mi / mb) * lhs_stride[0]);
+        const auto *  r  = byte_offset(out_rhs.data(), (mi / mb) * out_rhs_stride[0]);
+        auto *        c  = byte_offset(out.data(), (mi / mb) * out_stride[0]);
+        const int64_t mr = std::min(m - mi, mb);
+        const auto *  rows =
+            !hp && p.MMT4D.rows_sum ?
+                 byte_offset(p.MMT4D.rows_sum, (epilogue_m_offset + mi) / mb * p.MMT4D.rows_sum_stride_0) :
+                 nullptr;
+        for (int64_t ni = 0; ni < n; ni += nb) {
+            const auto *  b     = byte_offset(rhs.data(), (ni / nb) * rhs_stride[0]);
+            const int64_t nc    = (epilogue_n_offset + ni) / nb;
+            const int64_t nr    = std::min(n - ni, nb);
+            const auto *  cols  = hp ? nullptr : byte_offset(p.MMT4D.cols_sum, nc * p.MMT4D.cols_sum_stride_0);
+            const auto *  scale = byte_offset(p.ReQuantAndDeQuant.scale, nc * p.ReQuantAndDeQuant.scale_stride_0);
+            const auto *  bias  = p.AddBias.bias ? byte_offset(p.AddBias.bias, nc * p.AddBias.bias_stride_0) : nullptr;
+            if constexpr (dequant) {
+                mmt4d_dequant_add<hp>(a, b, cols, rows, scale, bias, r + ni, c + ni, kc, mr, nr, out_rhs_stride[1],
+                                      out_stride[1], lo, hi);
+            } else {
+                const auto & add = p.InplaceAddOrMul;
+                if constexpr (hp) {
+                    _spe_mmt4d_quantize_s8s8s8_m8n16k8_exact_rq_hp_bias_clip_add(
+                        a, b, r + ni, c + ni, scale, bias, kc, mr, nr, out_rhs_stride[1], out_stride[1],
+                        add.rhs_zero_point, add.rhs_scale, add.out_zero_point, add.out_scale, hi, lo);
+                } else {
+                    // Match the IME2 ordinary requantization order.
+                    const float rhs_out_scale = add.rhs_scale * add.out_scale;
+                    const float tail_zp       = add.out_zero_point - add.rhs_zero_point * rhs_out_scale;
+                    _spe_mmt4d_quantize_s8s8s8_m8n16k8_exact_rq_colrow_bias_clip_add(
+                        a, b, r + ni, c + ni, cols, rows, scale, bias, kc, mr, nr, out_rhs_stride[1], out_stride[1], lo,
+                        hi, add.out_scale, rhs_out_scale, tail_zp);
+                }
             }
         }
     }
@@ -95,6 +91,46 @@ spe_mmt4d_add_quantize_function_def get_spe_mmt4d_add_quantize_function_v2(uint6
     }
     // clang-format off
     static const std::vector<std::tuple<std::type_index, size_t, spe_mmt4d_add_quantize_function_def>> func_table = {
+        { typeid(std::tuple<
+              ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+              PackedPtr<float, Tile2D<1, 1>>>),
+          EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+          &spe_mmt4d_add_entry_v2<
+              ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+              PackedPtr<float, Tile2D<1, 1>>,
+              ime1::spe_mmt4d_add_quantize_v2<
+                  ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+                  PackedPtr<float, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>> },
+        { typeid(std::tuple<
+              ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+              PackedPtr<_spe_fp16_, Tile2D<1, 1>>>),
+          EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT,
+          &spe_mmt4d_add_entry_v2<
+              ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+              PackedPtr<_spe_fp16_, Tile2D<1, 1>>,
+              ime1::spe_mmt4d_add_quantize_v2<
+                  ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+                  PackedPtr<_spe_fp16_, Tile2D<1, 1>>, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>> },
+        { typeid(std::tuple<
+              ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+              PackedPtr<float, Tile2D<1, 1>>>),
+          EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT,
+          &spe_mmt4d_add_entry_v2<
+              ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+              PackedPtr<float, Tile2D<1, 1>>,
+              ime1::spe_mmt4d_add_quantize_v2<
+                  ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+                  PackedPtr<float, Tile2D<1, 1>>, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT>> },
+        { typeid(std::tuple<
+              ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+              PackedPtr<_spe_fp16_, Tile2D<1, 1>>>),
+          EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT,
+          &spe_mmt4d_add_entry_v2<
+              ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+              PackedPtr<_spe_fp16_, Tile2D<1, 1>>,
+              ime1::spe_mmt4d_add_quantize_v2<
+                  ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+                  PackedPtr<_spe_fp16_, Tile2D<1, 1>>, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT>> },
         { typeid(std::tuple<
               ConstPackedPtr<int8_t, Tile2D<8, 8>>, ConstPackedPtr<int8_t, Tile2D<16, 8>>,
               PackedPtr<int8_t, Tile2D<1, 1>>>),
