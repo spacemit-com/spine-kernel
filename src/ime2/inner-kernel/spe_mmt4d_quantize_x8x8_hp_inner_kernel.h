@@ -6,6 +6,79 @@
 
 namespace mlir::speir::spekernel::ime2 {
 
+// The HP dot instruction rounds each K block. DEQUANT narrows only the
+// completed, scaled dot. Process two 16-row halves of the packed M32 tile
+// with integer IME2 accumulators, keeping the physical K pitch of 32 rows.
+template <typename Out>
+SPINE_FORCE_INLINE void mmt4d_hp_dequant(const void * lhs,
+                                         const void * rhs,
+                                         const void * bias,
+                                         const void * scale,
+                                         Out *        out,
+                                         int64_t      stride,
+                                         int64_t      kc,
+                                         int64_t      mr,
+                                         int64_t      nr,
+                                         _spe_fp16_   lo,
+                                         _spe_fp16_   hi) {
+    for (int64_t row = 0; row < mr; row += 16) {
+        auto *  a     = static_cast<const int8_t *>(lhs) + row * 16;
+        auto *  b     = static_cast<const int8_t *>(rhs);
+        auto *  dst   = byte_offset(out, row * stride);
+        int64_t count = std::min<int64_t>(16, mr - row), blocks = kc;
+        // clang-format off
+#define SPE_HP_DQ_ASM(STORE) \
+        __asm__ volatile( \
+            "vsetvli t0, zero, e32, m8, ta, ma\n\t" \
+            "vmv.v.i v16, 0\n\t" \
+            "vmv.v.i v24, 0\n\t" \
+            "vsetvli t0, zero, e8, m1, ta, ma\n\t" \
+            "beqz %[blocks], 2f\n\t" \
+            "1:\n\t" \
+            "vl2re8.v v6, (%[a])\n\t" \
+            "vl4re8.v v12, (%[b])\n\t" \
+            "addi %[a], %[a], 512\n\t" \
+            "addi %[b], %[b], 512\n\t" \
+            MMT4D_QUANTIZE_X8X8_S16x32x16_E4 \
+            "addi %[blocks], %[blocks], -1\n\t" \
+            "bnez %[blocks], 1b\n\t" \
+            "2:\n\t" \
+            MMT4D_QUANTIZE_X8X8_POSTPACK_I32_LAYOUT_M16N32 \
+            "vsetvli t0, %[nr], e16, mf2, ta, ma\n\t" \
+            "vle16.v v0, (%[scale])\n\t" \
+            "vfwcvt.f.f.v v1, v0\n\t" \
+            "vmv.v.i v2, 0\n\t" \
+            "beqz %[bias], 3f\n\t" \
+            "vle16.v v2, (%[bias])\n\t" \
+            "3:\n\t" \
+            ".irp reg, v16,v17,v18,v19,v20,v21,v22,v23,v24,v25,v26,v27,v28,v29,v30,v31\n\t" \
+            "vsetvli t0, %[nr], e32, m1, ta, ma\n\t" \
+            "vfcvt.f.x.v v3, \\reg\n\t" \
+            "vfmul.vv v3, v3, v1\n\t" \
+            "vsetvli t0, %[nr], e16, mf2, ta, ma\n\t" \
+            "vfncvt.f.f.w v4, v3\n\t" \
+            "vfadd.vv v4, v4, v2\n\t" \
+            "vfmax.vf v4, v4, %[lo]\n\t" \
+            "vfmin.vf v4, v4, %[hi]\n\t" \
+            STORE \
+            "addi %[count], %[count], -1\n\t" \
+            "add %[dst], %[dst], %[stride]\n\t" \
+            "beqz %[count], 4f\n\t" \
+            ".endr\n\t4:\n\t" \
+            : [a] "+&r"(a),[b] "+&r"(b),[blocks] "+&r"(blocks),[dst] "+&r"(dst),[count] "+&r"(count) \
+            : [scale] "r"(scale),[bias] "r"(bias),[stride] "r"(stride),[nr] "r"(nr),[lo] "f"(lo),[hi] "f"(hi) \
+            : "memory","t0","v0","v1","v2","v3","v4","v5","v6","v7","v8","v9","v10","v11","v12","v13","v14","v15", \
+              "v16","v17","v18","v19","v20","v21","v22","v23","v24","v25","v26","v27","v28","v29","v30","v31")
+        // clang-format on
+        if constexpr (std::is_same_v<Out, float>) {
+            SPE_HP_DQ_ASM("vfwcvt.f.f.v v5, v4\n\tvse32.v v5, (%[dst])\n\t");
+        } else {
+            SPE_HP_DQ_ASM("vse16.v v4, (%[dst])\n\t");
+        }
+#undef SPE_HP_DQ_ASM
+    }
+}
+
 SPINE_FORCE_INLINE void _spe_mmt4d_quantize_m32n32k16_hp_rq_bias_clip(const void * lhs,
                                                                       const void * rhs,
                                                                       const void * bias,

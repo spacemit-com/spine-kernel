@@ -6,6 +6,49 @@
 
 namespace mlir::speir::spekernel::ime1 {
 
+// HP accumulators are narrowed before bias and clipping. Widen only the
+// completed half values for a float destination, including the partial tile.
+template <typename Out>
+SPINE_FORCE_INLINE void mmt4d_hp_dequant(const void * lhs,
+                                         const void * rhs,
+                                         const void * bias,
+                                         const void * scale,
+                                         Out *        out,
+                                         int64_t      stride,
+                                         int64_t      kc,
+                                         int64_t      mr,
+                                         int64_t      nr,
+                                         _spe_fp16_   lo,
+                                         _spe_fp16_   hi) {
+    // clang-format off
+#define SPE_DQ_COMPUTE \
+    MMT4D_QUANTIZE_M8N16K8_PREPROCESS_NOCOLSUM MMT4D_QUANTIZE_M8N16K8_COMPUTE_S8 \
+    MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_HP_CLIP \
+    "vsetvli t0, %[nb], e16, m1, tu, mu\n\t"
+#define SPE_DQ_ARGS \
+    : [out] "+&r"(out), [mr] "+&r"(mr) \
+    : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [nb] "r"(nr), [scale] "r"(scale), [bias] "r"(bias), \
+      [fmax] "f"(hi), [fmin] "f"(lo), [out_stride1] "r"(stride) \
+    : "memory","cc","t0","t1","t2","t3","t4","s1","s2","s3","s4","s5","s6","s7","s8", \
+      "v0","v1","v2","v3","v4","v5","v6","v7","v8","v9","v10","v11","v12","v13","v14","v15", \
+      "v16","v17","v18","v19","v20","v21","v22","v23","v24","v25","v26","v27","v28","v29","v30","v31"
+    if constexpr(std::is_same_v<Out,float>) {
+        __asm__ volatile(SPE_DQ_COMPUTE
+            ".irp reg, v0,v2,v4,v6,v8,v10,v12,v14\n\t"
+            "vfwcvt.f.f.v v16, \\reg\n\t"
+            "vse32.v v16, (%[out])\n\t"
+            "addi %[mr], %[mr], -1\n\t"
+            "add %[out], %[out], %[out_stride1]\n\t"
+            "beqz %[mr], 9f\n\t"
+            ".endr\n\t9:\n\t" SPE_DQ_ARGS);
+    } else {
+        __asm__ volatile(SPE_DQ_COMPUTE MMT4D_QUANTIZE_M8N16K8_STORE_F16 SPE_DQ_ARGS);
+    }
+#undef SPE_DQ_ARGS
+#undef SPE_DQ_COMPUTE
+    // clang-format on
+}
+
 static inline void _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip(void *  lhs,
                                                                                  void *  rhs,
                                                                                  void *  out,
