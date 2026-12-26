@@ -74,8 +74,9 @@ void RunIme2DirectConv2d1xnCase(int64_t b,
     epilogue.parameters.ReQuantAndDeQuant.zero_point     = tight_clip ? -7 : 5;
     epilogue.parameters.AddBias.bias                     = has_bias ? bias.data() : nullptr;
     epilogue.parameters.AddBias.bias_stride_0            = has_bias ? nb * sizeof(float) : 0;
-    epilogue.parameters.MinMaxClip.f_min_value           = tight_clip ? -3.5f : -1e20f;
-    epilogue.parameters.MinMaxClip.f_max_value           = tight_clip ? 4.25f : 1e20f;
+    constexpr float wide_clip                            = std::is_same_v<OutT, _spe_fp16_> ? 60000.0f : 1e20f;
+    epilogue.parameters.MinMaxClip.f_min_value           = tight_clip ? -3.5f : -wide_clip;
+    epilogue.parameters.MinMaxClip.f_max_value           = tight_clip ? 4.25f : wide_clip;
     epilogue.parameters.MinMaxClip.min_value             = tight_clip ? -40 : -128;
     epilogue.parameters.MinMaxClip.max_value             = tight_clip ? 45 : 127;
 
@@ -118,6 +119,10 @@ TEST(Ime2DirectConv2d1xn, ArbitraryKwDequantAndRequantParity) {
                                                                                      false, 1);
         RunIme2DirectConv2d1xnCase<float, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>(1, 1, 7, 15, 16, kw, false, false,
                                                                                      true, 3);
+        RunIme2DirectConv2d1xnCase<_spe_fp16_, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>(1, 1, 17, 33, 24, kw, true,
+                                                                                          true, false, 1);
+        RunIme2DirectConv2d1xnCase<_spe_fp16_, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>(1, 1, 7, 15, 16, kw, false,
+                                                                                          false, true, 3);
         RunIme2DirectConv2d1xnCase<int8_t, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT>(1, 1, 17, 33, 24, kw, true, true,
                                                                                       false, 1);
         RunIme2DirectConv2d1xnCase<int8_t, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT>(1, 1, 7, 15, 16, kw, false, false,
@@ -145,6 +150,8 @@ TEST(Ime2DirectConv2d1xn, MultiBatchMultiHeightAndEdgeTails) {
         for (bool has_bias : { false, true }) {
             for (bool has_col_sum : { false, true }) {
                 RunIme2DirectConv2d1xnCase<float, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>(
+                    s.b, s.h, s.m, s.n, s.k, s.kw, has_bias, has_col_sum, has_bias, s.out_stride_factor);
+                RunIme2DirectConv2d1xnCase<_spe_fp16_, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>(
                     s.b, s.h, s.m, s.n, s.k, s.kw, has_bias, has_col_sum, has_bias, s.out_stride_factor);
                 RunIme2DirectConv2d1xnCase<int8_t, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT>(
                     s.b, s.h, s.m, s.n, s.k, s.kw, has_bias, has_col_sum, has_bias, s.out_stride_factor);

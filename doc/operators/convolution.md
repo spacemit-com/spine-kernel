@@ -76,26 +76,26 @@ using spe_direct_conv2d_function_def = std::function<void(
 
 > scalar 和 IME1 的 HP 8×16×8 半精度输出在跨 N 块时写回重叠。
 
-**语义**　特征与权重为 `int8_t`。scalar 的常规路径先用 int32 做卷积点积并加入 `MMT4D.cols_sum`，再转 float，以输出通道对应的 `scale` 缩放并加可选偏置。反量化路径按浮点上下界裁剪。再量化路径用 `nearbyintf` 取整，加 `ReQuantAndDeQuant.zero_point` 后按整数上下界裁剪。HP 路径按半精度读取缩放及偏置，单独计算，不能假设沿用普通路径的列补偿和零点。
+**语义**　特征与权重为 `int8_t`。scalar 的常规路径先用 int32 做卷积点积并加入 `MMT4D.cols_sum`（反量化路径允许为 `nullptr`），再转 float，以输出通道对应的 `scale` 缩放并加可选偏置。反量化路径按浮点上下界裁剪后输出 `float` 或窄化为 `_spe_fp16_`。再量化路径用 `nearbyintf` 取整，加 `ReQuantAndDeQuant.zero_point` 后按整数上下界裁剪。HP 路径按半精度读取缩放及偏置，单独计算，不能假设沿用普通路径的列补偿和零点。
 
 **调用约束**　`restricted`。令 `kc=ceil(k/kb)`，特征按 `[b,输入高度,宽度块,kc,mb,kb]`、权重按 `[输出通道块,kc,kh,kw,nb,kb]`、输出按 `[b,h,m,n]` 存储。特征前三个字节步长跨批次、行、宽度块，权重第一个跨输出通道块。内部 K 块、核位置及块内通道连续。三个输出步长跨批次、行和像素。准备完整输入窗口和 K 尾块。`epilogue` 必填。普通路径的比例和列补偿不可空，按 `n_start/nb` 加块内通道索引读取。`slide_h` 参与选择实现，`strides` 决定采样距离。
 
-**已注册组合**　下表所有键都要求 `dilations={1,1}`，均有 scalar 路径。输出为 `int8_t`、`float`、`_spe_fp16_` 时，后处理依次为 `EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT`、`EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT`、`EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT`。
+**已注册组合**　下表所有键都要求 `dilations={1,1}`，均有 scalar 路径。常规路径中，`int8_t` 输出对应 `EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT`，`float` 和 `_spe_fp16_` 输出对应 `EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT`；IME1 的 `8×16×8、3×3、步幅 1` 另保留历史 `EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT`（`_spe_fp16_`）。
 
 | mb×nb×kb | slide_h | 核高×核宽 | 高、宽步幅 | 输出 | 额外后端 |
 | --- | ---: | --- | --- | --- | --- |
-| 8×16×8 | 1 | 1×3、1×5、1×7、1×11 | 1、1 | `int8_t` 或 `float` | IME1 |
-| 8×16×8 | 1 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
-| 8×16×8 | 1 | 3×3 | 2、2 | `int8_t` 或 `float` | IME1 |
-| 8×8×8 | 2 | 3×3 | 1、1 | `int8_t` 或 `float` | IME1 |
-| 16×4×8 或 16×8×8 | 1 | 3×3 | 1、1 | `int8_t` | IME1 |
-| 16×32×16 | 1 | 1×N（N≥2） | 1、1 | `int8_t` 或 `float` | IME2 |
-| 16×32×16 | 1 | 3×3 | 1、1 或 2、2 | `int8_t` | IME2 |
-| 16×32×16 | 1 | 5×5 | 1、1 | `int8_t` | IME2 |
-| 16×32×16 | 1 | 7×7 | 2、2 | `int8_t` | IME2 |
-| 8×32×16 | 2 | 3×3 | 1、1 | `int8_t` | IME2 |
+| 8×16×8 | 1 | 1×3、1×5、1×7、1×11 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
+| 8×16×8 | 1 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_`（DEQUANT / HP_REQUANT） | IME1 |
+| 8×16×8 | 1 | 3×3 | 2、2 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
+| 8×8×8 | 2 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
+| 16×4×8 或 16×8×8 | 1 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
+| 16×32×16 | 1 | 1×N（N≥2） | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
+| 16×32×16 | 1 | 3×3 | 1、1 或 2、2 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
+| 16×32×16 | 1 | 5×5 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
+| 16×32×16 | 1 | 7×7 | 2、2 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
+| 8×32×16 | 2 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
 
-**特化与陷阱**　工厂参数没有运行时的 `k` 和 `m`，因此命中后还要校验尺寸。IME2 的 7×7 特化要求 `k≤16`。IME2 的 5×5 特化在 `k=1` 时要求 `m` 是 16 的倍数，且 `feature_stride[2]=256`、`weight_stride[0]=12800`、`out_stride[2]=n`，单位为字节。
+**特化与陷阱**　工厂参数没有运行时的 `k` 和 `m`，因此命中后还要校验尺寸。IME2 的 7×7 特化要求 `k≤16`。IME2 的 5×5 特化在 `k=1` 时要求 `m` 是 16 的倍数，且 `feature_stride[2]=256`、`weight_stride[0]=12800`、`out_stride[2]≥n×sizeof(out_type)`，单位为字节。
 
 **查找示例**　`get_spe_direct_conv2d_quantize_channel_function(0, typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)`。
 
@@ -133,7 +133,7 @@ using spe_direct_conv2d_quantize_channel_function_def = std::function<void(
 
 </details>
 
-<details><summary>工厂查找参数与状态（44 组后端条件）</summary>
+<details><summary>工厂查找参数与状态（86 组后端条件 + 3 组动态 1×N）</summary>
 
 省略首参 `march`。其余参数依次为 `in_dtype, weight_dtype, out_dtype, kernel_block, slide_h, kernel_shape, strides, dilations, epilogue_type`。
 
@@ -141,28 +141,50 @@ using spe_direct_conv2d_quantize_channel_function_def = std::function<void(
 | --- | --- | --- | --- |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1189`、`#1211` |
 | `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {1, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1190`、`#1212` |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {1, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1191`、`#1213` |
 | `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {1, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1192`、`#1214` |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {1, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 7}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1193`、`#1215` |
 | `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {1, 7}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1194`、`#1216` |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {1, 7}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 11}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1195`、`#1217` |
 | `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {1, 11}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1196`、`#1218` |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {1, 11}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 8, 8}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1197`、`#1219` |
 | `typeid(int8_t), typeid(int8_t), typeid(float), {8, 8, 8}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1198`、`#1220` |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 8, 8}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 4, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1199`、`#1221` |
+| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 4, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 4, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 8, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1200`、`#1222` |
+| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 8, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 8, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1201`、`#1223` |
 | `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1202`、`#1224` |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1203`、`#1225` |
 | `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1204`、`#1226` |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `unverified` | `#1205`、`#1227` |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {1, N} (N>=2), {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | 动态 `kernel_w` |
 | `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {1, N} (N>=2), {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 动态 `kernel_w` |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {1, N} (N>=2), {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 动态 `kernel_w` |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {5, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1206`、`#1229` |
+| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {5, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {5, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {7, 7}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1207`、`#1228` |
+| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {7, 7}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {7, 7}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 32, 16}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1208`、`#1230` |
+| `typeid(int8_t), typeid(int8_t), typeid(float), {8, 32, 16}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 32, 16}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1209`、`#1231` |
+| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
 | `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1210`、`#1232` |
+| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
+| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
 
 </details>
 

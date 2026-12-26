@@ -31,7 +31,7 @@ description: 在 spine-kernel 中开发、优化或排查 IME1 量化矩阵乘�
 ## 排查逐通道直卷积
 
 - 对照[逐通道登记](../../operators/convolution.md#spe_direct_conv2d_quantize_channel)区分 `slide_h` 和卷积步幅。3×3 的 `slide_h=2`、8×8×8 特化用[步幅 1 实现](../../../src/ime1/spe_direct_conv2d_quantize_channel_x8x8_stride1.cc)，步幅 2 走[另一个实现](../../../src/ime1/spe_direct_conv2d_quantize_channel_x8x8_stride2.cc)。
-- [IME1 工厂](../../../src/ime1/spe_direct_conv2d_quantize_channel.cc#L239)当前将 `in_dtype_def` 与自身比较，输入类型不匹配时也可能返回函数。调用前独立核对输入类型。测试未登记类型时只检查返回目标，避免以错误类型执行。
+- [IME1 工厂](../../../src/ime1/spe_direct_conv2d_quantize_channel.cc#L54)已按 `in_dtype_def == std::type_index(in_dtype)` 精确匹配输入类型；历史版本曾误与 `in_dtype_def` 自身比较，在旧基线上调用前需独立核对输入类型。
 - 3×3 步幅 1 的 FP16 跨块写回见 [OKF-011](../../operators/convolution.md#okf-011)。该例 scalar 同样受影响，用逐列递增偏置独立检查第二块的起点。
 
 ## 验证与测量

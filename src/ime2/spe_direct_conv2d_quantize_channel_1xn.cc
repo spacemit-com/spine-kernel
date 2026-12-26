@@ -7,7 +7,7 @@
 
 namespace mlir::speir::spekernel::ime2 {
 
-template <bool kRequant>
+template <typename OutType>
 void spe_direct_conv2d_quantize_channel_1xn_m16n32k16(  //
     void *                         feature,
     int64_t                        feature_offset,
@@ -32,7 +32,7 @@ void spe_direct_conv2d_quantize_channel_1xn_m16n32k16(  //
         return;
     }
     constexpr int64_t mb = 16, nb = 32, kb = 16;
-    constexpr int64_t out_elem_bytes = kRequant ? sizeof(int8_t) : sizeof(float);
+    constexpr int64_t out_elem_bytes = static_cast<int64_t>(sizeof(OutType));
     const int64_t     kc             = (k + kb - 1) / kb;
     const int64_t     nci            = n_start / nb;
 
@@ -91,7 +91,7 @@ void spe_direct_conv2d_quantize_channel_1xn_m16n32k16(  //
                         col_sum_base ? reinterpret_cast<const int32_t *>(col_sum_base + nc_idx * col_sum_stride) :
                                        nullptr;
 
-                    spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel<kRequant>(
+                    spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel<OutType>(
                         a_ptr, w_ptr, c_ptr, m_remain, n_remain, static_cast<size_t>(kc), kernel_w, a_tile_stride,
                         c_stride, scale_ptr, bias_ptr, col_sum_ptr, min_f, max_f, min_i, max_i, zero_point);
                 }
@@ -100,7 +100,7 @@ void spe_direct_conv2d_quantize_channel_1xn_m16n32k16(  //
     }
 }
 
-template void spe_direct_conv2d_quantize_channel_1xn_m16n32k16<false>(void *,
+template void spe_direct_conv2d_quantize_channel_1xn_m16n32k16<float>(void *,
                                                                       int64_t,
                                                                       const std::array<int64_t, 4> &,
                                                                       void *,
@@ -119,23 +119,42 @@ template void spe_direct_conv2d_quantize_channel_1xn_m16n32k16<false>(void *,
                                                                       void *,
                                                                       int64_t);
 
-template void spe_direct_conv2d_quantize_channel_1xn_m16n32k16<true>(void *,
-                                                                     int64_t,
-                                                                     const std::array<int64_t, 4> &,
-                                                                     void *,
-                                                                     int64_t,
-                                                                     const std::array<int64_t, 4> &,
-                                                                     void *,
-                                                                     int64_t,
-                                                                     const std::array<int64_t, 3> &,
-                                                                     int64_t,
-                                                                     int64_t,
-                                                                     int64_t,
-                                                                     int64_t,
-                                                                     int64_t,
-                                                                     int64_t,
-                                                                     int64_t,
-                                                                     void *,
-                                                                     int64_t);
+template void spe_direct_conv2d_quantize_channel_1xn_m16n32k16<_spe_fp16_>(void *,
+                                                                           int64_t,
+                                                                           const std::array<int64_t, 4> &,
+                                                                           void *,
+                                                                           int64_t,
+                                                                           const std::array<int64_t, 4> &,
+                                                                           void *,
+                                                                           int64_t,
+                                                                           const std::array<int64_t, 3> &,
+                                                                           int64_t,
+                                                                           int64_t,
+                                                                           int64_t,
+                                                                           int64_t,
+                                                                           int64_t,
+                                                                           int64_t,
+                                                                           int64_t,
+                                                                           void *,
+                                                                           int64_t);
+
+template void spe_direct_conv2d_quantize_channel_1xn_m16n32k16<int8_t>(void *,
+                                                                       int64_t,
+                                                                       const std::array<int64_t, 4> &,
+                                                                       void *,
+                                                                       int64_t,
+                                                                       const std::array<int64_t, 4> &,
+                                                                       void *,
+                                                                       int64_t,
+                                                                       const std::array<int64_t, 3> &,
+                                                                       int64_t,
+                                                                       int64_t,
+                                                                       int64_t,
+                                                                       int64_t,
+                                                                       int64_t,
+                                                                       int64_t,
+                                                                       int64_t,
+                                                                       void *,
+                                                                       int64_t);
 
 }  // namespace mlir::speir::spekernel::ime2
