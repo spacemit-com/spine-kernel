@@ -175,15 +175,16 @@ class Ime2DirectConv2dQuantizeChannelTest
         core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
 
         // Get kernel functions
-        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-            core_info_ime2.arch_info.value, typeid(feature_type), typeid(weight_type), typeid(out_type),
-            { kernel_block::mb, kernel_block::nb, kernel_block::kb }, slide_h, { kernel_h, kernel_w },
-            { stride_h, stride_w }, { dilation_h, dilation_w }, epilogue_type);
+        using Feature  = ConstPackedPtr<feature_type, Tile2D<kernel_block::mb, kernel_block::kb>>;
+        using Weight   = ConstPackedPtr<weight_type, Tile2D<kernel_block::nb, kernel_block::kb>>;
+        using Output   = PackedPtr<out_type, Tile2D<1, 1>>;
+        auto self_func = get_spe_direct_conv2d_quantize_function_v2<Feature, Weight, Output>(
+            core_info_ime2.arch_info.value, slide_h, { kernel_h, kernel_w }, { stride_h, stride_w },
+            { dilation_h, dilation_w }, epilogue_type);
 
-        auto ref_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-            core_info_scalar.arch_info.value, typeid(feature_type), typeid(weight_type), typeid(out_type),
-            { kernel_block::mb, kernel_block::nb, kernel_block::kb }, slide_h, { kernel_h, kernel_w },
-            { stride_h, stride_w }, { dilation_h, dilation_w }, epilogue_type);
+        auto ref_func = get_spe_direct_conv2d_quantize_function_v2<Feature, Weight, Output>(
+            core_info_scalar.arch_info.value, slide_h, { kernel_h, kernel_w }, { stride_h, stride_w },
+            { dilation_h, dilation_w }, epilogue_type);
 
         ASSERT_NE(self_func, nullptr);
         ASSERT_NE(ref_func, nullptr);
@@ -754,24 +755,27 @@ TEST(Ime2DirectConv2dQuantizeChannelFactory, LookupAndRejectMismatchedKey) {
     core_ime2.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
 
     // Wrong input type must return nullptr rather than aliasing an int8 entry.
-    auto bad_in = get_spe_direct_conv2d_quantize_channel_function(
-        core_ime2.arch_info.value, typeid(float), typeid(int8_t), typeid(_spe_fp16_), { 16, 32, 16 }, 1, { 3, 3 },
-        { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT);
+    auto bad_in = get_spe_direct_conv2d_quantize_function_v2<ConstPackedPtr<float, Tile2D<16, 16>>,
+                                                             ConstPackedPtr<int8_t, Tile2D<32, 16>>,
+                                                             PackedPtr<_spe_fp16_, Tile2D<1, 1>>>(
+        core_ime2.arch_info.value, 1, { 3, 3 }, { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT);
     EXPECT_EQ(bad_in, nullptr);
 
     // Unsupported epilogue must return nullptr.
-    auto bad_epi = get_spe_direct_conv2d_quantize_channel_function(core_ime2.arch_info.value, typeid(int8_t),
-                                                                   typeid(int8_t), typeid(_spe_fp16_), { 16, 32, 16 },
-                                                                   1, { 3, 3 }, { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_NONE);
+    auto bad_epi = get_spe_direct_conv2d_quantize_function_v2<ConstPackedPtr<int8_t, Tile2D<16, 16>>,
+                                                              ConstPackedPtr<int8_t, Tile2D<32, 16>>,
+                                                              PackedPtr<_spe_fp16_, Tile2D<1, 1>>>(
+        core_ime2.arch_info.value, 1, { 3, 3 }, { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_NONE);
     EXPECT_EQ(bad_epi, nullptr);
 
     // Direct template symbol link check for FP32 and FP16 DEQUANT specializations.
     auto f32_direct =
-        &ime2::spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m16n32k16, 1, 3, 3, 1, 1, 1,
-                                                  1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
-    auto f16_direct =
-        &ime2::spe_direct_conv2d_quantize_channel<int8_t, int8_t, _spe_fp16_, spe_kernel_block_m16n32k16, 1, 3, 3, 1, 1,
-                                                  1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
+        &ime2::spe_direct_conv2d_quantize_v2<ConstPackedPtr<int8_t, Tile2D<16, 16>>,
+                                             ConstPackedPtr<int8_t, Tile2D<32, 16>>, PackedPtr<float, Tile2D<1, 1>>, 1,
+                                             3, 3, 1, 1, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
+    auto f16_direct = &ime2::spe_direct_conv2d_quantize_v2<
+        ConstPackedPtr<int8_t, Tile2D<16, 16>>, ConstPackedPtr<int8_t, Tile2D<32, 16>>,
+        PackedPtr<_spe_fp16_, Tile2D<1, 1>>, 1, 3, 3, 1, 1, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
     EXPECT_NE(f32_direct, nullptr);
     EXPECT_NE(f16_direct, nullptr);
 }

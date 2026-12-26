@@ -8,9 +8,9 @@
 
 ## 接口
 
-[spe_direct_conv2d](#spe_direct_conv2d) · [spe_direct_conv2d_quantize_channel](#spe_direct_conv2d_quantize_channel) · [spe_direct_conv2d_quantize_single](#spe_direct_conv2d_quantize_single) · [spe_dwconv2d_nc](#spe_dwconv2d_nc) · [spe_dwconv_nc](#spe_dwconv_nc) · [spe_dwconv_nc_quantize_channel](#spe_dwconv_nc_quantize_channel)
+[spe_direct_conv2d_v2](#spe_direct_conv2d_v2) · [spe_direct_conv2d_quantize_v2](#spe_direct_conv2d_quantize_v2) · [spe_dwconv2d_nc](#spe_dwconv2d_nc) · [spe_dwconv_nc](#spe_dwconv_nc) · [spe_dwconv_nc_quantize_channel](#spe_dwconv_nc_quantize_channel)
 
-### spe_direct_conv2d
+### spe_direct_conv2d_v2
 
 [故障复盘 · 步幅 2 的输入行数](#fp16-conv2d) · [布局与字节步长](#直卷积的空间与字节步长)
 
@@ -22,59 +22,25 @@
 
 **特化与陷阱**　三种元素类型均为 `_spe_fp16_`，块为 `{16,32,8}`，`slide_h=1`，扩张率均为 1。步幅 `{1,1}` 可配普通或 HP 偏置裁剪，`{2,2}` 只注册普通偏置裁剪。传有效后处理结构和浮点界限，偏置可省略，非空时按 `n_start/32` 选块。几何步幅按像素计，内存步长按字节计。
 
-**查找示例**　`get_spe_direct_conv2d_function(0, typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), {16, 32, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP)`。
-
-<details><summary>接口与模板参数 · get_spe_direct_conv2d_function</summary>
+**V2 操作数。** 浮点和量化入口使用相同的调用约定。A 为 `ConstPackedPtr<T, Tile2D<MB,KB>>`，B 为 `ConstPackedPtr<T, Tile2D<NB,KB>>`，C 为 `PackedPtr<O, Tile2D<1,1>>`。内外层行优先。K 只含组内输入通道，权重在 KC 与 NB 之间保留 KH、KW。三种视图分别从当前特征、权重和输出的实际起点构造。
 
 ```cpp
-// scalar, ime2
-template <typename feature_type, typename weight_type, typename out_type, typename kernel_block,
-          size_t slide_h, size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w,
-          size_t dilation_h, size_t dilation_w, size_t epilogue_type>
-void spe_direct_conv2d(void *feature, int64_t feature_offset,
-                       const std::array<int64_t, 4> &feature_stride, void *weight,
-                       int64_t weight_offset, const std::array<int64_t, 4> &weight_stride, void *out,
-                       int64_t out_offset, const std::array<int64_t, 3> &out_stride, int64_t b,
-                       int64_t h, int64_t m, int64_t n, int64_t k, int64_t m_start, int64_t n_start,
-                       void *epilogue);
-
-// mlir::speir::spekernel
-spe_direct_conv2d_function_def
-get_spe_direct_conv2d_function(const uint64_t march, const std::type_info &in_dtype,
-                               const std::type_info &weight_dtype, const std::type_info &out_dtype,
-                               std::array<int, 3> kernel_block, int slide_h,
-                               std::array<int, 2> kernel_shape, std::array<int, 2> strides,
-                               std::array<int, 2> dilations, size_t epilogue_type);
-
-// 工厂返回的可调用类型
-using spe_direct_conv2d_function_def = std::function<void(
-    void *feature, int64_t feature_offset, const std::array<int64_t, 4> &feature_stride, void *weight,
-    int64_t weight_offset, const std::array<int64_t, 4> &weight_stride, void *out, int64_t out_offset,
-    const std::array<int64_t, 3> &out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,
-    int64_t m_start, int64_t n_start, void *epilogue)>;
+template<class A, class B, class C, size_t SlideH, size_t KH, size_t KW,
+         size_t SH, size_t SW, size_t DH, size_t DW, size_t Epilogue>
+void spe_direct_conv2d_v2(A feature, const std::array<int64_t,4>& feature_stride,
+                          B weight, const std::array<int64_t,4>& weight_stride,
+                          C out, const std::array<int64_t,3>& out_stride,
+                          int64_t batch, int64_t h, int64_t m, int64_t n, int64_t k,
+                          int64_t m_start, int64_t n_start, void* epilogue);
 ```
 
-</details>
+`get_spe_direct_conv2d_function_v2<A,B,C>(march, slide_h, kernel, strides, dilations, epilogue)` 选择固定实例。运行时类型重载在 march 后传 `typeid(spe_mmt4d_operands_t<A,B,C>)`。工厂保留 `spe_direct_conv2d_function_def` 的 17 个参数，分别在三个基址后传有符号字节偏移。直接调用的 14 个参数只保留视图和外层字节步长，不重复应用偏移。空返回值表示无匹配实例。旧直调和工厂符号已撤下，调用方须重新构建。
 
-<details><summary>工厂查找参数与状态（6 组后端条件）</summary>
-
-省略首参 `march`。其余参数依次为 `in_dtype, weight_dtype, out_dtype, kernel_block, slide_h, kernel_shape, strides, dilations, epilogue_type`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), {16, 32, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar、ime2 | `stable` | `#1183`、`#1186` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), {16, 32, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP` | scalar、ime2 | `stable` | `#1184`、`#1187` |
-| `typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_), {16, 32, 8}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP` | scalar、ime2 | `stable` | `#1185`、`#1188` |
-
-</details>
-
-### spe_direct_conv2d_quantize_channel
+### spe_direct_conv2d_quantize_v2
 
 [IME1 输入类型与步幅检查](../backends/ime1/SKILL.md#排查逐通道直卷积) · [IME2 物理宽度与逐列参数容量](#ime2-量化直卷积) · [FP16 输出跨块覆盖](#okf-011)
 
 **nn**　直调 `scalar、ime1、ime2`　工厂 `ime2 → ime1 → scalar`　`stable`、`unverified`
-
-> scalar 和 IME1 的 HP 8×16×8 半精度输出在跨 N 块时写回重叠。
 
 **语义**　特征与权重为 `int8_t`。scalar 的常规路径先用 int32 做卷积点积并加入 `MMT4D.cols_sum`（反量化路径允许为 `nullptr`），再转 float，以输出通道对应的 `scale` 缩放并加可选偏置。反量化路径按浮点上下界裁剪后输出 `float` 或窄化为 `_spe_fp16_`。再量化路径用 `nearbyintf` 取整，加 `ReQuantAndDeQuant.zero_point` 后按整数上下界裁剪。HP 路径按半精度读取缩放及偏置，单独计算，不能假设沿用普通路径的列补偿和零点。
 
@@ -87,152 +53,28 @@ using spe_direct_conv2d_function_def = std::function<void(
 | 8×16×8 | 1 | 1×3、1×5、1×7、1×11 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
 | 8×16×8 | 1 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_`（DEQUANT / HP_REQUANT） | IME1 |
 | 8×16×8 | 1 | 3×3 | 2、2 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
+| 8×16×8 | 1 | 5×5 / 7×7 | 1、1 / 2、2 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
 | 8×8×8 | 2 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
 | 16×4×8 或 16×8×8 | 1 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME1 |
-| 16×32×16 | 1 | 1×N（N≥2） | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
+| 16×32×16 | 1 | 1×3、1×5、1×7、1×11 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
 | 16×32×16 | 1 | 3×3 | 1、1 或 2、2 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
 | 16×32×16 | 1 | 5×5 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
 | 16×32×16 | 1 | 7×7 | 2、2 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
 | 8×32×16 | 2 | 3×3 | 1、1 | `int8_t`、`float` 或 `_spe_fp16_` | IME2 |
 
-**特化与陷阱**　工厂参数没有运行时的 `k` 和 `m`，因此命中后还要校验尺寸。IME2 的 7×7 特化要求 `k≤16`。IME2 的 5×5 特化在 `k=1` 时要求 `m` 是 16 的倍数，且 `feature_stride[2]=256`、`weight_stride[0]=12800`、`out_stride[2]≥n×sizeof(out_type)`，单位为字节。
+**特化与陷阱**　工厂参数没有运行时的 `k` 和 `m`，因此命中后还要校验尺寸。IME2 的 7×7 特化按现有调试断言要求 `k≤16`。IME2 的 5×5 特化在 `k=1` 时要求 `m` 是 16 的倍数，且 `feature_stride[2]=256`、`weight_stride[0]=12800`、`out_stride[2]≥n×sizeof(out_type)`，单位为字节。
 
-**查找示例**　`get_spe_direct_conv2d_quantize_channel_function(0, typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)`。
-
-**跨块限制**　scalar 和 IME1 的 8×16×8、3×3、步长 1、HP 半精度输出路径按字节推进输出通道索引，写回使用半精度元素。K3 实测 8 行、零输入和权重、偏置为 1 至 N。N=16 时结果符合参考，N=17 时错 16/136 项，N=32 时错 192/256 项。第二块从第 9 个半精度元素写起。避免使用跨块输出，单块结论只适用于实测参数。
-
-<details><summary>接口与模板参数 · get_spe_direct_conv2d_quantize_channel_function</summary>
+直调 `spe_direct_conv2d_quantize_v2` 使用上述浮点入口的参数顺序，保留逐输出通道的比例、列补偿和可选偏置。IME1 和 IME2 的标准 INT8 块共享同一份固定几何清单。1×KW 只注册 3、5、7、11，均为单位步幅。未注册的宽度在 scalar 也返回空。调用方须在打包权重前选择其他算法。原通用宽度实现已移除。
 
 ```cpp
-// scalar, ime1, ime2
-template <typename feature_type, typename weight_type, typename out_type, typename kernel_block,
-          size_t slide_h, size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w,
-          size_t dilation_h, size_t dilation_w, size_t epilogue_type>
-void spe_direct_conv2d_quantize_channel(void *feature, int64_t feature_offset,
-                                        const std::array<int64_t, 4> &feature_stride, void *weight,
-                                        int64_t weight_offset,
-                                        const std::array<int64_t, 4> &weight_stride, void *out,
-                                        int64_t out_offset, const std::array<int64_t, 3> &out_stride,
-                                        int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,
-                                        int64_t m_start, int64_t n_start, void *epilogue);
-
-// mlir::speir::spekernel
-spe_direct_conv2d_quantize_channel_function_def get_spe_direct_conv2d_quantize_channel_function(
-    const uint64_t march, const std::type_info &in_dtype, const std::type_info &weight_dtype,
-    const std::type_info &out_dtype, std::array<int, 3> kernel_block, int slide_h,
-    std::array<int, 2> kernel_shape, std::array<int, 2> strides, std::array<int, 2> dilations,
-    size_t epilogue_type);
-
-// 工厂返回的可调用类型
-using spe_direct_conv2d_quantize_channel_function_def = std::function<void(
-    void *feature, int64_t feature_offset, const std::array<int64_t, 4> &feature_stride, void *weight,
-    int64_t weight_offset, const std::array<int64_t, 4> &weight_stride, void *out, int64_t out_offset,
-    const std::array<int64_t, 3> &out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,
-    int64_t m_start, int64_t n_start, void *epilogue)>;
+using A = ConstPackedPtr<int8_t, Tile2D<16,16>>;
+using B = ConstPackedPtr<int8_t, Tile2D<32,16>>;
+using C = PackedPtr<float, Tile2D<1,1>>;
+auto conv = get_spe_direct_conv2d_quantize_function_v2<A,B,C>(
+    march, 1, {1,11}, {1,1}, {1,1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT);
 ```
 
-</details>
-
-<details><summary>工厂查找参数与状态（86 组后端条件 + 3 组动态 1×N）</summary>
-
-省略首参 `march`。其余参数依次为 `in_dtype, weight_dtype, out_dtype, kernel_block, slide_h, kernel_shape, strides, dilations, epilogue_type`。
-
-| 查找参数 | 登记后端 | 状态 | 登记编号 |
-| --- | --- | --- | --- |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1189`、`#1211` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {1, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1190`、`#1212` |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {1, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1191`、`#1213` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {1, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1192`、`#1214` |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {1, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 7}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1193`、`#1215` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {1, 7}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1194`、`#1216` |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {1, 7}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {1, 11}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1195`、`#1217` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {1, 11}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1196`、`#1218` |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {1, 11}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 8, 8}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1197`、`#1219` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {8, 8, 8}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1198`、`#1220` |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 8, 8}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 4, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1199`、`#1221` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 4, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 4, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 8, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1200`、`#1222` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 8, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 8, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1201`、`#1223` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1202`、`#1224` |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `stable` | `#1203`、`#1225` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | `#1204`、`#1226` |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime1 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 16, 8}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime1 | `unverified` | `#1205`、`#1227` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {1, N} (N>=2), {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | 动态 `kernel_w` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {1, N} (N>=2), {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 动态 `kernel_w` |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {1, N} (N>=2), {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 动态 `kernel_w` |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {5, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1206`、`#1229` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {5, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {5, 5}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {7, 7}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1207`、`#1228` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {7, 7}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {7, 7}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {8, 32, 16}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1208`、`#1230` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {8, 32, 16}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {8, 32, 16}, 2, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1209`、`#1231` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {3, 3}, {1, 1}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(int8_t), {16, 32, 16}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT` | scalar、ime2 | `stable` | `#1210`、`#1232` |
-| `typeid(int8_t), typeid(int8_t), typeid(float), {16, 32, 16}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-| `typeid(int8_t), typeid(int8_t), typeid(_spe_fp16_), {16, 32, 16}, 1, {3, 3}, {2, 2}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT` | scalar、ime2 | `stable` | 新增 |
-
-</details>
-
-### spe_direct_conv2d_quantize_single
-
-[工厂链接失败](#okf-015)
-
-**nn**　直调 `scalar、ime1`　工厂 `缺少工厂定义`　`unverified`
-
-> 只有声明，当前库引用工厂会链接失败。
-
-**状态与语义**　`unverified`。公开接口预留了特征、权重、输出、块参数、窗口几何及后处理字段。当前缺少可据以确定单比例量化公式、零点修正、舍入顺序及饱和规则的实现。
-
-**调用约束**　现有声明无法确认布局、尾块、指针对齐及后处理可空性。不得套用逐通道版本的参数或示例。
-
-**特化与陷阱**　当前 RISC-V 静态库没有与 scalar 或 IME1 直调声明匹配的定义。[本轮验证](INDEX.md#构建与验证)中，x86 和 RISC-V 的七套成功构建均在引用公共工厂时链接失败，无法进入运行时回退。待目标库提供定义后，先从公开头编译链接，再检查注册键和数值。当前不提供可运行示例。
-
-<details><summary>接口与模板参数 · get_spe_direct_conv2d_quantize_single_function</summary>
-
-```cpp
-// scalar, ime1
-template <typename feature_type, typename weight_type, typename out_type, typename kernel_block,
-          size_t slide_h, size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w,
-          size_t dilation_h, size_t dilation_w, size_t epilogue_type>
-void spe_direct_conv2d_quantize_single(void *feature, int64_t feature_offset,
-                                       const std::array<int64_t, 4> &feature_stride, void *weight,
-                                       int64_t weight_offset,
-                                       const std::array<int64_t, 4> &weight_stride, void *out,
-                                       int64_t out_offset, const std::array<int64_t, 3> &out_stride,
-                                       int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,
-                                       int64_t m_start, int64_t n_start, void *epilogue);
-
-// mlir::speir::spekernel
-spe_direct_conv2d_quantize_single_function_def get_spe_direct_conv2d_quantize_single_function(
-    const uint64_t march, const std::type_info &in_dtype, const std::type_info &weight_dtype,
-    const std::type_info &out_dtype, std::array<int, 3> kernel_block, int slide_h,
-    std::array<int, 2> kernel_shape, std::array<int, 2> strides, std::array<int, 2> dilations,
-    size_t epilogue_type);
-
-// 工厂返回的可调用类型
-using spe_direct_conv2d_quantize_single_function_def = std::function<void(
-    void *feature, int64_t feature_offset, const std::array<int64_t, 4> &feature_stride, void *weight,
-    int64_t weight_offset, const std::array<int64_t, 4> &weight_stride, void *out, int64_t out_offset,
-    const std::array<int64_t, 3> &out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,
-    int64_t m_start, int64_t n_start, void *epilogue)>;
-```
-
-</details>
+每个 1×KW 输入段至少预留 `ceil(m/MB)+ceil((KW-1)/MB)` 个完整的 MC 块。IME1 的 5×5 S1 和 7×7 S2 每行至少预留 `ceil(m/(MB/SW))+1` 块，包含尾块预读。按真实容量填写行距。
 
 ### spe_dwconv2d_nc
 
@@ -476,7 +318,7 @@ using spe_dwconv_nc_quantize_channel_function_def = std::function<void(
 
 令 `q(x,b)=ceil(x/b)`。输入通道块数 `kc=q(k,kb)`，输出通道块数 `nc=q(n,nb)`。
 
-[`spe_direct_conv2d`](#spe_direct_conv2d) 和 [`spe_direct_conv2d_quantize_channel`](#spe_direct_conv2d_quantize_channel) 按实际窗口预留输入平面。对膨胀 1 的连续布局，输入高宽至少为 `H=(h-1)*stride_h+kh`、`W=(m-1)*stride_w+kw`，令物理宽度块数 G 至少为 `q(W,mb)`，再核对具体实现的预读范围。特征按 `[b,H,G,kc,mb,kb]`、权重按 `[nc,kc,kh,kw,nb,kb]` 预留，分别乘对应元素字节数。另备输出、偏置和所选量化参数，参见[直接卷积程序](#fp16-直接卷积示例)。[`spe_direct_conv2d_quantize_single`](#spe_direct_conv2d_quantize_single) 的工厂缺定义，工作区和参数布局均未知。
+[`spe_direct_conv2d_v2`](#spe_direct_conv2d_v2) 和 [`spe_direct_conv2d_quantize_v2`](#spe_direct_conv2d_quantize_v2) 按实际窗口预留输入平面。对膨胀 1 的连续布局，输入高宽至少为 `H=(h-1)*stride_h+kh`、`W=(m-1)*stride_w+kw`，令物理宽度块数 G 至少为 `q(W,mb)`，再核对具体实现的预读范围。特征按 `[b,H,G,kc,mb,kb]`、权重按 `[nc,kc,kh,kw,nb,kb]` 预留，分别乘对应元素字节数。另备输出、偏置和所选量化参数，参见[直接卷积程序](#fp16-直接卷积示例)。
 
 ### IME2 步幅 2 的额外预读
 
@@ -488,8 +330,8 @@ using spe_dwconv_nc_quantize_channel_function_def = std::function<void(
 
 宽度块数还要覆盖内核主动读入的下一块。以下是预留建议，按整块初始化尾部并按实际物理布局填写步长。
 
-- 1×N（N≥2、步幅 1、块 `{16,32,16}`）的通用滑窗内核每次最多跨 `ceil((N-1)/16)` 个后续宽度块，仅在剩余有效核宽需要下一块时才读取；每行需按 `q(m + N - 1, 16)`（不少于 `q(m, 16) + ceil((N - 1) / 16)`）块准备，每块 `kc*16*16` 字节，且支持任意非零 `out_stride[2]`（如扩张卷积跨步写回）。
-- 2D 的 [7×7、步幅 2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1969) 和 [8 列块、slide_h=2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1396) 都有跨块读取，分别见[加载 a3](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L1094)和[加载 a2](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L785)。每行建议保留 `max(q(W,mb),q(m,8)+1)` 块，mb 分别为 16 和 8。另核对[注册组合及尺寸限制](#spe_direct_conv2d_quantize_channel)。
+- 1×3、1×5、1×7、1×11 使用固定展开，每段为末块预留一个额外的 16 列块。
+- 2D 的 [7×7、步幅 2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1969) 和 [8 列块、slide_h=2](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1396) 都有跨块读取，分别见[加载 a3](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L1094)和[加载 a2](../../src/ime2/micro-kernel/spe_direct_conv2d_quantize_channel_x8x8_asm.h#L785)。每行建议保留 `max(q(W,mb),q(m,8)+1)` 块，mb 分别为 16 和 8。另核对[注册组合及尺寸限制](#spe_direct_conv2d_quantize_v2)。
 - 逐列比例、补偿和启用的偏置按完整输出通道块准备，起点为 0 且紧排时每数组 `nc*nb` 项。例如 7×7 会[加载整向量比例](../../src/ime2/inner-kernel/spe_direct_conv2d_quantize_channel_x8x8_inner_kernel.h#L1992)，不能只按最后一块的有效列数准备。
 
 ## 直卷积的空间与字节步长
@@ -507,7 +349,7 @@ using spe_dwconv_nc_quantize_channel_function_def = std::function<void(
 
 ### FP16 直接卷积示例
 
-[FP16 直接卷积](#spe_direct_conv2d)的步幅、尾块与裁剪 · [编译方法](INDEX.md#运行示例) · [示例目录](INDEX.md#完整示例)
+[FP16 直接卷积](#spe_direct_conv2d_v2)的步幅、尾块与裁剪 · [编译方法](INDEX.md#运行示例) · [示例目录](INDEX.md#完整示例)
 
 ```cpp
 #include <spe_kernel_cxx_helper.h>
@@ -528,8 +370,12 @@ int main() {
     constexpr int KC = (K + KB - 1) / KB, NC = (N + NB - 1) / NB;
     constexpr int WC = (IW + MB - 1) / MB;
 
-    auto conv = get_spe_direct_conv2d_function(0, typeid(T), typeid(T), typeid(T), { MB, NB, KB }, 1, { R, R },
-                                               { S, S }, { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP);
+    using namespace mlir::speir;
+    using AView = ConstPackedPtr<T, Tile2D<MB, KB>>;
+    using BView = ConstPackedPtr<T, Tile2D<NB, KB>>;
+    using CView = PackedPtr<T, Tile2D<1, 1>>;
+    auto conv = get_spe_direct_conv2d_function_v2<AView, BView, CView>(
+        0, 1, {R, R}, {S, S}, {1, 1}, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP);
     if (!conv) {
         return 1;
     }
@@ -609,7 +455,7 @@ int main() {
 
 ### OKF-011
 
-**量化直卷积的 FP16 输出跨块覆盖。** [逐通道量化直卷积](#spe_direct_conv2d_quantize_channel)的 scalar 键 1205、IME1 键 1227 均受影响。选 8×16×8 特化、3×3 核、步幅 1，输入和权重为零、比例为 1、偏置从 1 递增至 N。N=17、32 时第二块从第 9 个元素开始覆盖。避开跨块输出，N=16 仅在此对照中通过。步幅 2 的浮点卷积另见 [FP16-Conv2D](#fp16-conv2d)。
+**已修正的 HP 输出偏移。** scalar 和 IME1 3×3 S1 的 HP 半精度输出按元素定位第 N 个通道。测试 `Ime1DirectConv2dHpRequant.WritesAllFp16ChannelsAcrossBlocks` 使用独立逐列偏置和输出保护区验证第二、第三个块。
 
 ### OKF-012
 
@@ -625,7 +471,7 @@ int main() {
 
 ### OKF-015
 
-**单比例量化直卷积缺少工厂符号。** [七套库](INDEX.md#构建代号)中引用[单比例量化直卷积](#spe_direct_conv2d_quantize_single)的 `get_spe_direct_conv2d_quantize_single_function` 地址均链接失败。该工厂无登记编号，也没有运行结果。避免引用此工厂。确认精度、比例和后处理兼容后，再独立验证[逐通道入口](#spe_direct_conv2d_quantize_channel)。
+已移除没有实现的单比例直卷积声明。量化调用使用逐通道的 `spe_direct_conv2d_quantize_v2`。
 
 ### FP16-Conv2D
 
@@ -633,7 +479,7 @@ int main() {
 
 **定位**　以 `B=1,H=7,M=7,N=32,K=7` 为例，H、M 是输出高宽。3×3 核、步幅 2、扩张率 1、无填充时，[IME2 行起点](../../src/ime2/spe_direct_conv2d_f16f16.cc#L259)为 `2*h_index`。最后一个窗口读取第 12 至 14 行（从 0 起），原测试的 `H+2` 只有 9 行。宽度同理，测试中的 `M=32` 需要 65 列，原计算 `(ceil(M/16)+1)*16` 只有 48 列。
 
-**更正测试与验收**　先算逻辑输入高宽 `(H-1)*2+3`、`(M-1)*2+3`，再按[分块布局](#spe_direct_conv2d)准备完整宽度块和 K 尾块，同时更新行、批次的字节步长。IME2 在步幅 2 的尾部也会读下一宽度块，按[预读范围](#ime2-步幅-2-的额外预读)给每行至少 `ceil(M/8)+1` 块。M=7 时仅按 15 列取整得到一块，无法覆盖这次读取。独立对照用 15 行、物理行宽 48、7 个输入通道，在五套交叉库分别开关偏置，两后端每例 7×7×32 个输出（1,568 个）均与参考一致，末尾 128 个保护元素未变。诊断副本补足容量后每套 32 个对应单测均通过。
+**更正测试与验收**　先算逻辑输入高宽 `(H-1)*2+3`、`(M-1)*2+3`，再按[分块布局](#spe_direct_conv2d_v2)准备完整宽度块和 K 尾块，同时更新行、批次的字节步长。IME2 在步幅 2 的尾部也会读下一宽度块，按[预读范围](#ime2-步幅-2-的额外预读)给每行至少 `ceil(M/8)+1` 块。M=7 时仅按 15 列取整得到一块，无法覆盖这次读取。独立对照用 15 行、物理行宽 48、7 个输入通道，在五套交叉库分别开关偏置，两后端每例 7×7×32 个输出（1,568 个）均与参考一致，末尾 128 个保护元素未变。诊断副本补足容量后每套 32 个对应单测均通过。
 
 另一个带尾块的 [scalar 示例](#fp16-直接卷积示例)核对 7×17×33 个输出。在 A100 上复跑已补足输入的测试副本时，可用以下命令。
 

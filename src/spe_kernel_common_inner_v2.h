@@ -7,6 +7,39 @@
 
 namespace mlir::speir::spekernel {
 
+// Private IME implementation signatures. Public entry points are typed views.
+#define OP_DECL_DIRECT_CONV2D                                                                                        \
+    template <typename feature_type, typename weight_type, typename out_type, typename kernel_block, size_t slide_h, \
+              size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w, size_t dilation_h,                 \
+              size_t dilation_w, size_t epilogue_type>                                                               \
+    [[gnu::visibility("hidden")]] void spe_direct_conv2d(                                                            \
+        void * feature, int64_t feature_offset, const std::array<int64_t, 4> & feature_stride, void * weight,        \
+        int64_t weight_offset, const std::array<int64_t, 4> & weight_stride, void * out, int64_t out_offset,         \
+        const std::array<int64_t, 3> & out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,            \
+        int64_t m_start, int64_t n_start, void * epilogue);
+
+#define OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL                                                                       \
+    template <typename feature_type, typename weight_type, typename out_type, typename kernel_block, size_t slide_h, \
+              size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w, size_t dilation_h,                 \
+              size_t dilation_w, size_t epilogue_type>                                                               \
+    [[gnu::visibility("hidden")]] void spe_direct_conv2d_quantize_channel(                                           \
+        void * feature, int64_t feature_offset, const std::array<int64_t, 4> & feature_stride, void * weight,        \
+        int64_t weight_offset, const std::array<int64_t, 4> & weight_stride, void * out, int64_t out_offset,         \
+        const std::array<int64_t, 3> & out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,            \
+        int64_t m_start, int64_t n_start, void * epilogue);
+
+namespace ime1 {
+OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
+}
+
+namespace ime2 {
+OP_DECL_DIRECT_CONV2D;
+OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
+}  // namespace ime2
+
+#undef OP_DECL_DIRECT_CONV2D
+#undef OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL
+
 template <typename T> inline T * byte_offset(T * base, int64_t offset) {
     using Byte = std::conditional_t<std::is_const_v<T>, const std::byte, std::byte>;
     return offset == 0 ? base : reinterpret_cast<T *>(reinterpret_cast<Byte *>(base) + offset);
@@ -42,6 +75,14 @@ template <> struct spe_quantized_block<8, 8, 8> {
     using type = spe_kernel_block_m8n8k8;
 };
 
+template <> struct spe_quantized_block<16, 4, 8> {
+    using type = spe_kernel_block_m16n4k8;
+};
+
+template <> struct spe_quantized_block<8, 32, 16> {
+    using type = spe_kernel_block_m8n32k16;
+};
+
 template <> struct spe_quantized_block<8, 16, 8> {
     using type = spe_kernel_block_m8n16k8;
 };
@@ -67,6 +108,67 @@ template <> struct spe_quantized_block<32, 32, 32> {
 };
 
 namespace detail {
+
+// DirectConv factories match the same view and geometry keys on all backends.
+struct DirectEntry {
+    std::type_index operands;
+    int             slide;
+    int             kh, kw, sh, sw;
+    size_t          epilogue;
+    spe_direct_conv2d_function_def::result_type (*call)(MEMREF_ARGDEF_STRIDEN_CXX(A, feature, 4),
+                                                        MEMREF_ARGDEF_STRIDEN_CXX(B, weight, 4),
+                                                        MEMREF_ARGDEF_STRIDEN_CXX(C, out, 3),
+                                                        int64_t,
+                                                        int64_t,
+                                                        int64_t,
+                                                        int64_t,
+                                                        int64_t,
+                                                        int64_t,
+                                                        int64_t,
+                                                        void *);
+};
+
+template <class T, class O, class Block, int Slide, int KH, int KW, int SH, int SW, size_t Epi, auto Kernel>
+DirectEntry direct_entry() {
+    using A = ConstPackedPtr<T, Tile2D<Block::mb, Block::kb>>;
+    using B = ConstPackedPtr<T, Tile2D<Block::nb, Block::kb>>;
+    using C = PackedPtr<O, Tile2D<1, 1>>;
+    return { typeid(spe_mmt4d_operands_t<A, B, C>),       Slide, KH, KW, SH, SW, Epi,
+             &spe_direct_conv2d_entry_v2<A, B, C, Kernel> };
+}
+
+template <size_t N>
+spe_direct_conv2d_function_def select_direct(const DirectEntry (&entries)[N],
+                                             std::type_index            operands,
+                                             int                        slide_h,
+                                             const std::array<int, 2> & kernel_shape,
+                                             const std::array<int, 2> & strides,
+                                             const std::array<int, 2> & dilations,
+                                             size_t                     epilogue) {
+    if (dilations != std::array<int, 2>{ 1, 1 }) {
+        return nullptr;
+    }
+    for (const auto & e : entries) {
+        if (e.operands == operands && e.slide == slide_h && e.kh == kernel_shape[0] && e.kw == kernel_shape[1] &&
+            e.sh == strides[0] && e.sw == strides[1] && e.epilogue == epilogue) {
+            return e.call;
+        }
+    }
+    return nullptr;
+}
+
+// Each backend lists its own supported blocks and geometries in the factory.
+#define SPE_DIRECT_ENTRY(NAME, T, O, BLOCK, SLIDE, KH, KW, SH, SW, EPI)                                        \
+    detail::direct_entry<                                                                                      \
+        T, O, BLOCK, SLIDE, KH, KW, SH, SW, EPI,                                                               \
+        NAME<ConstPackedPtr<T, Tile2D<BLOCK::mb, BLOCK::kb>>, ConstPackedPtr<T, Tile2D<BLOCK::nb, BLOCK::kb>>, \
+             PackedPtr<O, Tile2D<1, 1>>, SLIDE, KH, KW, SH, SW, 1, 1, EPI>>()
+#define SPE_DIRECT_INT8(O, BLOCK, SLIDE, KH, KW, SH, SW, EPI) \
+    SPE_DIRECT_ENTRY(spe_direct_conv2d_quantize_v2, int8_t, O, BLOCK, SLIDE, KH, KW, SH, SW, EPI)
+#define SPE_DIRECT_OUTPUTS(BLOCK, SLIDE, KH, KW, STRIDE)                                                         \
+    SPE_DIRECT_INT8(int8_t, BLOCK, SLIDE, KH, KW, STRIDE, STRIDE, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT),    \
+        SPE_DIRECT_INT8(float, BLOCK, SLIDE, KH, KW, STRIDE, STRIDE, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT), \
+        SPE_DIRECT_INT8(_spe_fp16_, BLOCK, SLIDE, KH, KW, STRIDE, STRIDE, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT)
 
 template <typename lhs_type,
           typename rhs_type,

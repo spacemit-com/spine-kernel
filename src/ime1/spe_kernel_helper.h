@@ -8,7 +8,7 @@
 
 namespace mlir::speir::spekernel::ime1 {
 
-GET_OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
+GET_OP_DECL_DIRECT_CONV2D_QUANTIZE_V2;
 
 // V2 kernel factories.
 GET_OP_DECL_MMT4D_QUANTIZE_V2;

@@ -4,11 +4,11 @@
 #include "bench_backend_traits.h"
 #include "bench_util.h"
 
-static const std::vector<std::string> ime1_bench_direct_conv2d_quantize_channel_1xn_s8s8s8_arg_names_tcm = {
+static const std::vector<std::string> bench_direct_conv2d_quantize_channel_1xn_s8s8s8_arg_names_tcm = {
     "B", "H", "M", "N", "K", "MB", "NB", "KB", "KH", "KW", "STRIDE", "AInTCM", "BInTCM"
 };
 
-template <typename Backend> void ime1_bench_direct_conv2d_quantize_channel_1xn_s8s8s8(benchmark::State & state) {
+template <typename Backend> void bench_direct_conv2d_quantize_channel_1xn_s8s8s8(benchmark::State & state) {
     volatile int64_t b = state.range(0);
     volatile int64_t h = 1;
     volatile int64_t m = state.range(2);
@@ -48,7 +48,7 @@ template <typename Backend> void ime1_bench_direct_conv2d_quantize_channel_1xn_s
     int64_t output_batch_stride = h * m * n;
 
     std::vector<int8_t> feature(b * feature_batch_stride, 0);
-    std::vector<int8_t> weight(n * oc_stride, 0);
+    std::vector<int8_t> weight(nc * NB * oc_stride, 0);
     std::vector<int8_t> out(b * output_batch_stride, 0);
 
     std::array<int64_t, 4> feature_stride = { static_cast<int64_t>(feature_batch_stride),
@@ -80,12 +80,15 @@ template <typename Backend> void ime1_bench_direct_conv2d_quantize_channel_1xn_s
 
     auto run = [&](void * plhs, void * prhs) {
         auto core_info = Backend::GetCoreInfo();
-        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-            core_info.arch_info.value, typeid(int8_t), typeid(int8_t), typeid(int8_t),
-            { mlir::speir::spekernel::spe_kernel_block_m8n16k8::mb,
-              mlir::speir::spekernel::spe_kernel_block_m8n16k8::nb,
-              mlir::speir::spekernel::spe_kernel_block_m8n16k8::kb },
-            1, { 1, static_cast<int>(KW) }, { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
+        using Block =
+            std::conditional_t<std::is_same_v<Backend, Ime2Backend>, mlir::speir::spekernel::spe_kernel_block_m16n32k16,
+                               mlir::speir::spekernel::spe_kernel_block_m8n16k8>;
+        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_function_v2<
+            mlir::speir::ConstPackedPtr<int8_t, mlir::speir::Tile2D<Block::mb, Block::kb>>,
+            mlir::speir::ConstPackedPtr<int8_t, mlir::speir::Tile2D<Block::nb, Block::kb>>,
+            mlir::speir::PackedPtr<int8_t, mlir::speir::Tile2D<1, 1>>>(core_info.arch_info.value, 1,
+                                                                       { 1, static_cast<int>(KW) }, { 1, 1 }, { 1, 1 },
+                                                                       EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
         if (!self_func) {
             state.SkipWithError("1xN direct convolution is not registered for this benchmark case");
             return;
@@ -103,9 +106,9 @@ template <typename Backend> void ime1_bench_direct_conv2d_quantize_channel_1xn_s
         benchmark::Counter(uint64_t(state.iterations()) * volume / (1024 * 1024 * 1024), benchmark::Counter::kIsRate);
 }
 
-static void ime1_bench_direct_conv2d_quantize_channel_1xn_s8s8s8_cases(benchmark::internal::Benchmark * b) {
+static void bench_direct_conv2d_quantize_channel_1xn_s8s8s8_cases(benchmark::internal::Benchmark * b) {
     b->ArgNames(
-        ime1_bench_direct_conv2d_quantize_channel_1xn_s8s8s8_arg_names_tcm);  // BATCH, H, W, N, K, MB, NB, KB, KH, KW, STRIDE, AInTCM, BInTCM
+        bench_direct_conv2d_quantize_channel_1xn_s8s8s8_arg_names_tcm);  // BATCH, H, W, N, K, MB, NB, KB, KH, KW, STRIDE, AInTCM, BInTCM
     b->Args({ 1, 1, 8, 16, 256, 8, 16, 8, 1, 3, 1, false, false });
     b->Args({ 1, 1, 8, 16, 256, 8, 16, 8, 1, 5, 1, true, false });
     b->Args({ 1, 1, 8, 16, 256, 8, 16, 8, 1, 7, 1, false, true });
@@ -113,7 +116,20 @@ static void ime1_bench_direct_conv2d_quantize_channel_1xn_s8s8s8_cases(benchmark
 }
 
 #if defined(BENCH_REGISTER_IME1)
-BENCHMARK_TEMPLATE(ime1_bench_direct_conv2d_quantize_channel_1xn_s8s8s8, Ime1Backend)
-    ->Apply(ime1_bench_direct_conv2d_quantize_channel_1xn_s8s8s8_cases)
+BENCHMARK_TEMPLATE(bench_direct_conv2d_quantize_channel_1xn_s8s8s8, Ime1Backend)
+    ->Apply(bench_direct_conv2d_quantize_channel_1xn_s8s8s8_cases)
     ->UseRealTime();
 #endif  // BENCH_REGISTER_IME1
+
+#if defined(BENCH_REGISTER_IME2)
+static void ime2_direct_conv2d_1xn_cases(benchmark::internal::Benchmark * b) {
+    b->ArgNames(bench_direct_conv2d_quantize_channel_1xn_s8s8s8_arg_names_tcm);
+    for (int kw : { 3, 5, 7, 11 }) {
+        b->Args({ 1, 1, 16, 32, 256, 16, 32, 16, 1, kw, 1, false, false });
+    }
+}
+
+BENCHMARK_TEMPLATE(bench_direct_conv2d_quantize_channel_1xn_s8s8s8, Ime2Backend)
+    ->Apply(ime2_direct_conv2d_1xn_cases)
+    ->UseRealTime();
+#endif

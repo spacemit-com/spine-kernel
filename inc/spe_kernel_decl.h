@@ -511,36 +511,6 @@ struct spe_kernel_block_m16n16k16 {
                              int64_t out_offset, const std::array<int64_t, 2> & out_stride,                      \
                              const std::array<int64_t, 2> & in_size, const std::array<int64_t, 4> & out_size);
 
-#define OP_DECL_DIRECT_CONV2D                                                                                        \
-    template <typename feature_type, typename weight_type, typename out_type, typename kernel_block, size_t slide_h, \
-              size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w, size_t dilation_h,                 \
-              size_t dilation_w, size_t epilogue_type>                                                               \
-    void spe_direct_conv2d(void * feature, int64_t feature_offset, const std::array<int64_t, 4> & feature_stride,    \
-                           void * weight, int64_t weight_offset, const std::array<int64_t, 4> & weight_stride,       \
-                           void * out, int64_t out_offset, const std::array<int64_t, 3> & out_stride, int64_t b,     \
-                           int64_t h, int64_t m, int64_t n, int64_t k, int64_t m_start, int64_t n_start,             \
-                           void * epilogue);
-
-#define OP_DECL_DIRECT_CONV2D_QUANTIZE_SINGLE                                                                        \
-    template <typename feature_type, typename weight_type, typename out_type, typename kernel_block, size_t slide_h, \
-              size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w, size_t dilation_h,                 \
-              size_t dilation_w, size_t epilogue_type>                                                               \
-    void spe_direct_conv2d_quantize_single(                                                                          \
-        void * feature, int64_t feature_offset, const std::array<int64_t, 4> & feature_stride, void * weight,        \
-        int64_t weight_offset, const std::array<int64_t, 4> & weight_stride, void * out, int64_t out_offset,         \
-        const std::array<int64_t, 3> & out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,            \
-        int64_t m_start, int64_t n_start, void * epilogue);
-
-#define OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL                                                                       \
-    template <typename feature_type, typename weight_type, typename out_type, typename kernel_block, size_t slide_h, \
-              size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w, size_t dilation_h,                 \
-              size_t dilation_w, size_t epilogue_type>                                                               \
-    void spe_direct_conv2d_quantize_channel(                                                                         \
-        void * feature, int64_t feature_offset, const std::array<int64_t, 4> & feature_stride, void * weight,        \
-        int64_t weight_offset, const std::array<int64_t, 4> & weight_stride, void * out, int64_t out_offset,         \
-        const std::array<int64_t, 3> & out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,            \
-        int64_t m_start, int64_t n_start, void * epilogue);
-
 #define OP_DECL_MMT4D_REPACK_QUANTIZE                                                                               \
     template <typename lhs_type, typename rhs_type, typename out_type, typename kernel_block, size_t epilogue_type> \
     void spe_mmt4d_repack_quantize(void * lhs, int64_t lhs_offset, const std::array<int64_t, 2> & lhs_stride,       \
@@ -716,6 +686,40 @@ template <typename view_type> inline view_type memref_view(const void * base, in
     return view_type::from_raw(offset == 0 ? base : static_cast<const std::byte *>(base) + offset);
 }
 
+// Direct preserves each spatial tap in B. Only the IC dimension is blocked.
+template <class A, class B, class C>
+inline constexpr bool is_direct_layout =
+    std::is_same_v<typename A::outer_layout, RowMajor> && std::is_same_v<typename B::outer_layout, RowMajor> &&
+    std::is_same_v<typename C::outer_layout, RowMajor> && is_row_major_tile<A> && is_row_major_tile<B> &&
+    is_dense_tile<C> && !std::is_const_v<typename C::elem_t> && A::pack_factor == 1 && B::pack_factor == 1 &&
+    C::pack_factor == 1 && A::logical_tile_c == B::logical_tile_c &&
+    std::is_same_v<typename A::raw_elem_t, typename B::raw_elem_t>;
+
+// Keep dependent constraints out of the exported C++ symbol, as for MMT4D.
+template <class A, class B, class C> struct spe_direct_signature {
+    static constexpr bool canonical = std::is_same_v<std::tuple<A, B, C>, spe_mmt4d_operands_t<A, B, C>>;
+    using direct                    = std::enable_if<is_direct_layout<A, B, C> && canonical>;
+    using equivalent                = std::enable_if<is_direct_layout<A, B, C> && !canonical>;
+};
+
+#define SPE_DIRECT_V2_ARGS                                                                                        \
+    A feature, STATIC_RANGE_ARGS(feature_stride, 4), B weight, STATIC_RANGE_ARGS(weight_stride, 4), C out,        \
+        STATIC_RANGE_ARGS(out_stride, 3), int64_t b, int64_t h, int64_t m, int64_t n, int64_t k, int64_t m_start, \
+        int64_t n_start, void *epilogue
+#define SPE_DIRECT_V2_TEMPLATE                                                                              \
+    template <class A, class B, class C, size_t slide_h, size_t kernel_h, size_t kernel_w, size_t stride_h, \
+              size_t stride_w, size_t dilation_h, size_t dilation_w, size_t epilogue_type>
+#define SPE_DECLARE_DIRECT_V2(NAME)                                                                                    \
+    SPE_DIRECT_V2_TEMPLATE                                                                                             \
+    [[gnu::used]] typename spe_direct_signature<A, B, C>::direct::type NAME(SPE_DIRECT_V2_ARGS);                       \
+    SPE_DIRECT_V2_TEMPLATE                                                                                             \
+    inline typename spe_direct_signature<A, B, C>::equivalent::type NAME(SPE_DIRECT_V2_ARGS) {                         \
+        NAME<spe_mmt4d_input_t<A>, spe_mmt4d_input_t<B>, spe_mmt4d_output_t<C>, slide_h, kernel_h, kernel_w, stride_h, \
+             stride_w, dilation_h, dilation_w, epilogue_type>(                                                         \
+            spe_mmt4d_input_t<A>(feature.data()), feature_stride, spe_mmt4d_input_t<B>(weight.data()), weight_stride,  \
+            spe_mmt4d_output_t<C>(out.data()), out_stride, b, h, m, n, k, m_start, n_start, epilogue);                 \
+    }
+
 // Equivalent views forward their addresses and byte pitches to the compiled four-parameter kernel.
 #define SPE_MMT4D_V2_ARGS                                                                                         \
     lhs_type lhs, STATIC_RANGE_ARGS(lhs_stride, 2), rhs_type rhs, STATIC_RANGE_ARGS(rhs_stride, 2), out_type out, \
@@ -864,9 +868,8 @@ OP_DECL_PATCH_EMBEDDING_PACK_3D_V2;
 OP_DECL_COL2IM_NWC;
 OP_DECL_UNPACK;
 OP_DECL_SHUFFLE_PACK_X4;
-OP_DECL_DIRECT_CONV2D;
-OP_DECL_DIRECT_CONV2D_QUANTIZE_SINGLE;
-OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
+SPE_DECLARE_DIRECT_V2(spe_direct_conv2d_v2);
+SPE_DECLARE_DIRECT_V2(spe_direct_conv2d_quantize_v2);
 OP_DECL_MMT4D_REPACK_QUANTIZE;
 OP_DECL_MMT4D_REPACK;
 OP_DECL_CONCAT_QUANTIZE;
@@ -935,8 +938,7 @@ OP_DECL_IM2COL_PACK_2D_V2;
 }  // namespace rvv
 
 namespace ime1 {
-OP_DECL_DIRECT_CONV2D_QUANTIZE_SINGLE;
-OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
+SPE_DECLARE_DIRECT_V2(spe_direct_conv2d_quantize_v2);
 
 OP_DECL_MMT4D_QUANTIZE_V2;
 OP_DECL_MMT4D_ADD_QUANTIZE_V2;
@@ -947,8 +949,8 @@ OP_DECL_PATCH_EMBEDDING_PACK_3D_V2;
 OP_DECL_PACK_DNN;
 OP_DECL_UNPACK;
 OP_DECL_SHUFFLE_PACK_X4;
-OP_DECL_DIRECT_CONV2D;
-OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
+SPE_DECLARE_DIRECT_V2(spe_direct_conv2d_v2);
+SPE_DECLARE_DIRECT_V2(spe_direct_conv2d_quantize_v2);
 OP_DECL_MMT4D_REPACK_QUANTIZE;
 OP_DECL_MMT4D_REPACK;
 OP_DECL_SPLIT;
@@ -966,6 +968,8 @@ OP_DECL_PACK_SLIDE_V2;
 OP_DECL_IM2COL_PACK_2D_V2;
 }  // namespace ime2
 
+using scalar::spe_direct_conv2d_quantize_v2;
+using scalar::spe_direct_conv2d_v2;
 using scalar::spe_im2col_pack_2d_v2;
 using scalar::spe_mmt4d_add_quantize_v2;
 using scalar::spe_mmt4d_add_v2;

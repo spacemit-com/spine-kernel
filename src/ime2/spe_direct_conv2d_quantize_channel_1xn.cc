@@ -7,26 +7,24 @@
 
 namespace mlir::speir::spekernel::ime2 {
 
-template <typename OutType>
-void spe_direct_conv2d_quantize_channel_1xn_m16n32k16(  //
-    void *                         feature,
-    int64_t                        feature_offset,
-    const std::array<int64_t, 4> & feature_stride,
-    void *                         weight,
-    int64_t                        weight_offset,
-    const std::array<int64_t, 4> & weight_stride,
-    void *                         out,
-    int64_t                        out_offset,
-    const std::array<int64_t, 3> & out_stride,
-    int64_t                        b,
-    int64_t                        h,
-    int64_t                        m,
-    int64_t                        n,
-    int64_t                        k,
-    int64_t                        m_start,
-    int64_t                        n_start,
-    void *                         epilogue,
-    int64_t                        kernel_w) {
+template <typename OutType, size_t KW>
+static inline void DirectConv1xK(void *                         feature,
+                                 int64_t                        feature_offset,
+                                 const std::array<int64_t, 4> & feature_stride,
+                                 void *                         weight,
+                                 int64_t                        weight_offset,
+                                 const std::array<int64_t, 4> & weight_stride,
+                                 void *                         out,
+                                 int64_t                        out_offset,
+                                 const std::array<int64_t, 3> & out_stride,
+                                 int64_t                        b,
+                                 int64_t                        h,
+                                 int64_t                        m,
+                                 int64_t                        n,
+                                 int64_t                        k,
+                                 int64_t                        m_start,
+                                 int64_t                        n_start,
+                                 void *                         epilogue) {
     (void) m_start;
     if (b <= 0 || h <= 0 || m <= 0 || n <= 0) {
         return;
@@ -91,70 +89,37 @@ void spe_direct_conv2d_quantize_channel_1xn_m16n32k16(  //
                         col_sum_base ? reinterpret_cast<const int32_t *>(col_sum_base + nc_idx * col_sum_stride) :
                                        nullptr;
 
-                    spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel<OutType>(
-                        a_ptr, w_ptr, c_ptr, m_remain, n_remain, static_cast<size_t>(kc), kernel_w, a_tile_stride,
-                        c_stride, scale_ptr, bias_ptr, col_sum_ptr, min_f, max_f, min_i, max_i, zero_point);
+                    spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel<OutType, KW>(
+                        a_ptr, w_ptr, c_ptr, m_remain, n_remain, static_cast<size_t>(kc), a_tile_stride, c_stride,
+                        scale_ptr, bias_ptr, col_sum_ptr, min_f, max_f, min_i, max_i, zero_point);
                 }
             }
         }
     }
 }
 
-template void spe_direct_conv2d_quantize_channel_1xn_m16n32k16<float>(void *,
-                                                                      int64_t,
-                                                                      const std::array<int64_t, 4> &,
-                                                                      void *,
-                                                                      int64_t,
-                                                                      const std::array<int64_t, 4> &,
-                                                                      void *,
-                                                                      int64_t,
-                                                                      const std::array<int64_t, 3> &,
-                                                                      int64_t,
-                                                                      int64_t,
-                                                                      int64_t,
-                                                                      int64_t,
-                                                                      int64_t,
-                                                                      int64_t,
-                                                                      int64_t,
-                                                                      void *,
-                                                                      int64_t);
+#define SPE_IME2_DIRECT_1XK(OUT, KW, EPI)                                                                           \
+    template <>                                                                                                     \
+    void                                                                                                            \
+    spe_direct_conv2d_quantize_channel<int8_t, int8_t, OUT, spe_kernel_block_m16n32k16, 1, 1, KW, 1, 1, 1, 1, EPI>( \
+        MEMREF_ARGDEF_STRIDEN_CXX(int8_t, feature, 4), MEMREF_ARGDEF_STRIDEN_CXX(int8_t, weight, 4),                \
+        MEMREF_ARGDEF_STRIDEN_CXX(OUT, out, 3), int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,              \
+        int64_t m_start, int64_t n_start, void * epilogue) {                                                        \
+        DirectConv1xK<OUT, KW>(feature, feature_offset, feature_stride, weight, weight_offset, weight_stride, out,  \
+                               out_offset, out_stride, b, h, m, n, k, m_start, n_start, epilogue);                  \
+    }
 
-template void spe_direct_conv2d_quantize_channel_1xn_m16n32k16<_spe_fp16_>(void *,
-                                                                           int64_t,
-                                                                           const std::array<int64_t, 4> &,
-                                                                           void *,
-                                                                           int64_t,
-                                                                           const std::array<int64_t, 4> &,
-                                                                           void *,
-                                                                           int64_t,
-                                                                           const std::array<int64_t, 3> &,
-                                                                           int64_t,
-                                                                           int64_t,
-                                                                           int64_t,
-                                                                           int64_t,
-                                                                           int64_t,
-                                                                           int64_t,
-                                                                           int64_t,
-                                                                           void *,
-                                                                           int64_t);
+#define SPE_IME2_DIRECT_1XK_OUTPUTS(KW)                                        \
+    SPE_IME2_DIRECT_1XK(int8_t, KW, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT) \
+    SPE_IME2_DIRECT_1XK(float, KW, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT)  \
+    SPE_IME2_DIRECT_1XK(_spe_fp16_, KW, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT)
 
-template void spe_direct_conv2d_quantize_channel_1xn_m16n32k16<int8_t>(void *,
-                                                                       int64_t,
-                                                                       const std::array<int64_t, 4> &,
-                                                                       void *,
-                                                                       int64_t,
-                                                                       const std::array<int64_t, 4> &,
-                                                                       void *,
-                                                                       int64_t,
-                                                                       const std::array<int64_t, 3> &,
-                                                                       int64_t,
-                                                                       int64_t,
-                                                                       int64_t,
-                                                                       int64_t,
-                                                                       int64_t,
-                                                                       int64_t,
-                                                                       int64_t,
-                                                                       void *,
-                                                                       int64_t);
+SPE_IME2_DIRECT_1XK_OUTPUTS(3)
+SPE_IME2_DIRECT_1XK_OUTPUTS(5)
+SPE_IME2_DIRECT_1XK_OUTPUTS(7)
+SPE_IME2_DIRECT_1XK_OUTPUTS(11)
+
+#undef SPE_IME2_DIRECT_1XK_OUTPUTS
+#undef SPE_IME2_DIRECT_1XK
 
 }  // namespace mlir::speir::spekernel::ime2

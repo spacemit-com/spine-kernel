@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
+#include "spe_direct_conv2d_quantize_channel_square.h"
 #include "spe_direct_conv2d_quantize_channel_x8x8_stride1_asm.h"
-#include "spe_kernel_helper.h"
 
 #include <type_traits>
 
@@ -4196,21 +4196,23 @@ static inline void _spe_sliding_gemm_hp_requant_impl_8x16c8s3_conv3x3_stride1(si
     return;
 }
 
-static inline void _spe_sliding_gemm_requant_impl_8x16c8s3_conv3x3_stride1(size_t          m,
-                                                                           size_t          n,
-                                                                           size_t          kc,
-                                                                           const int8_t *  a,
-                                                                           const void *    w,
-                                                                           const void *    bias,
-                                                                           const int32_t * cols_sum,
-                                                                           const float *   scale,
-                                                                           int8_t *        c,
-                                                                           size_t          a_row_stride,
-                                                                           size_t          a_tile_stride,
-                                                                           size_t          c_stride,
-                                                                           int32_t         min_value,
-                                                                           int32_t         max_value,
-                                                                           int32_t         zero_point) {
+template <size_t FW>
+static inline void RequantSquareS1(size_t          m,
+                                   size_t          n,
+                                   size_t          kc,
+                                   const int8_t *  a,
+                                   const void *    w,
+                                   const void *    bias,
+                                   const int32_t * cols_sum,
+                                   const float *   scale,
+                                   int8_t *        c,
+                                   size_t          a_row_stride,
+                                   size_t          a_tile_stride,
+                                   size_t          c_stride,
+                                   int32_t         min_value,
+                                   int32_t         max_value,
+                                   int32_t         zero_point) {
+    static_assert(FW == 3 || FW == 5);
     SPE_ASSERT(m <= 8);
     SPE_ASSERT(n <= 16);
     SPE_ASSERT(kc != 0);
@@ -4258,6 +4260,7 @@ static inline void _spe_sliding_gemm_requant_impl_8x16c8s3_conv3x3_stride1(size_
         "vmv.v.v              v31, v22                         \n\t"
         "vsetvli              t0, zero, e8, m1, tu, mu         \n\t"
 
+        ".if                  %c[FW] == 3                      \n\t"
         "START%=:                                              \n\t"
         // set weight ptr
         "addi                 s1, %[W], 0                      \n\t"
@@ -4312,6 +4315,8 @@ static inline void _spe_sliding_gemm_requant_impl_8x16c8s3_conv3x3_stride1(size_
         "addi                 t3, t3, -1                       \n\t"
         "bgtz                 t3, START%=                      \n\t"
 
+        ".else                                                 \n\t" IME1_SQUARE_ROWS
+        ".endif                                                \n\t"
         "POST_PROCESS%=:                                       \n\t"
         // set scale-ptr
         "addi                 s1, %[SCALE], -4*4               \n\t"
@@ -4524,9 +4529,10 @@ static inline void _spe_sliding_gemm_requant_impl_8x16c8s3_conv3x3_stride1(size_
 
         "QUIT%=:                                               \n\t"
 
-        : [M] "+r"(m), [N] "+r"(n), [C] "+r"(c), [A] "+r"(a), [W] "+r"(w)
-        : [MIN] "r"(min_value), [MAX] "r"(max_value), [ZP] "r"(zero_point), [KC] "r"(kc), [ATS] "r"(a_tile_stride),
-          [ARS] "r"(a_row_stride), [CS] "r"(c_stride), [COLS_SUM] "r"(cols_sum), [BIAS] "r"(bias), [SCALE] "r"(scale)
+        : [M] "+r"(m), [N] "+r"(n), [C] "+r"(c), [A] "+&r"(a), [W] "+&r"(w)
+        : [FW] "i"(FW), [MIN] "r"(min_value), [MAX] "r"(max_value), [ZP] "r"(zero_point), [KC] "r"(kc),
+          [ATS] "r"(a_tile_stride), [ARS] "r"(a_row_stride), [CS] "r"(c_stride), [COLS_SUM] "r"(cols_sum),
+          [BIAS] "r"(bias), [SCALE] "r"(scale)
         : "memory", "cc", "t0", "t1", "t2", "t3", "a1", "a2", "a3", "s1", "s2", "s3", "s4", "s5", "v0", "v1", "v2",
           "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18",
           "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
@@ -4534,7 +4540,7 @@ static inline void _spe_sliding_gemm_requant_impl_8x16c8s3_conv3x3_stride1(size_
 }
 
 // clang-format off
-#define IME1_DQ_BODY_CONV3X3_STRIDE1 \
+#define IME1_DQ_BODY_SQUARE_STRIDE1 \
         "li                   t1, 0XF0                         \n\t" \
         "li                   t3, 3                            \n\t" \
         "vsetvli              t0, zero, e32, mf2, tu, mu       \n\t" \
@@ -4566,6 +4572,7 @@ static inline void _spe_sliding_gemm_requant_impl_8x16c8s3_conv3x3_stride1(size_
         "vmv.v.v              v30, v22                         \n\t" \
         "vmv.v.v              v31, v22                         \n\t" \
         "vsetvli              t0, zero, e8, m1, tu, mu         \n\t" \
+        ".if                  %c[FW] == 3                      \n\t" \
         "START%=:                                              \n\t" \
         "addi                 s1, %[W], 0                      \n\t" \
         "addi                 s2, %[W], 4*8                    \n\t" \
@@ -4600,6 +4607,9 @@ static inline void _spe_sliding_gemm_requant_impl_8x16c8s3_conv3x3_stride1(size_
         "addi                 %[W], %[W], 3*8*16               \n\t" \
         "addi                 t3, t3, -1                       \n\t" \
         "bgtz                 t3, START%=                      \n\t" \
+        ".else                                                 \n\t" \
+        IME1_SQUARE_ROWS \
+        ".endif                                                \n\t" \
         "POST_PROCESS%=:                                       \n\t" \
         "addi                 s1, %[SCALE], -4*4               \n\t" \
         "addi                 s2, %[SCALE], 0                  \n\t" \
@@ -4698,41 +4708,42 @@ static inline void _spe_sliding_gemm_requant_impl_8x16c8s3_conv3x3_stride1(size_
         "vnclip.wx            v12, v16, zero                   \n\t"
 // clang-format on
 
-template <typename OutType = float>
-static inline void _spe_sliding_gemm_dequant_impl_8x16c8s3_conv3x3_stride1(size_t          m,
-                                                                           size_t          n,
-                                                                           size_t          kc,
-                                                                           const int8_t *  a,
-                                                                           const void *    w,
-                                                                           const void *    bias,
-                                                                           const int32_t * cols_sum,
-                                                                           const float *   scale,
-                                                                           OutType *       c,
-                                                                           size_t          a_row_stride,
-                                                                           size_t          a_tile_stride,
-                                                                           size_t          c_stride,
-                                                                           float           min_value,
-                                                                           float           max_value) {
+template <size_t FW, typename OutType>
+static inline void DequantSquareS1(size_t          m,
+                                   size_t          n,
+                                   size_t          kc,
+                                   const int8_t *  a,
+                                   const void *    w,
+                                   const void *    bias,
+                                   const int32_t * cols_sum,
+                                   const float *   scale,
+                                   OutType *       c,
+                                   size_t          a_row_stride,
+                                   size_t          a_tile_stride,
+                                   size_t          c_stride,
+                                   float           min_value,
+                                   float           max_value) {
     SPE_ASSERT(m <= 8);
     SPE_ASSERT(n <= 16);
     SPE_ASSERT(kc != 0);
 
+    static_assert(FW == 3 || FW == 5);
     if constexpr (std::is_same_v<OutType, float>) {
-        __asm__ volatile(IME1_DQ_BODY_CONV3X3_STRIDE1 IME1_DEQUANT_STORE_8X16_F32
-                         : [M] "+r"(m), [N] "+r"(n), [C] "+r"(c), [A] "+r"(a), [W] "+r"(w)
-                         : [MIN] "f"(min_value), [MAX] "f"(max_value), [KC] "r"(kc), [ATS] "r"(a_tile_stride),
-                           [ARS] "r"(a_row_stride), [CS] "r"(c_stride), [COLS_SUM] "r"(cols_sum), [BIAS] "r"(bias),
-                           [SCALE] "r"(scale)
+        __asm__ volatile(IME1_DQ_BODY_SQUARE_STRIDE1 IME1_DEQUANT_STORE_8X16_F32
+                         : [M] "+r"(m), [N] "+r"(n), [C] "+r"(c), [A] "+&r"(a), [W] "+&r"(w)
+                         : [FW] "i"(FW), [MIN] "f"(min_value), [MAX] "f"(max_value), [KC] "r"(kc),
+                           [ATS] "r"(a_tile_stride), [ARS] "r"(a_row_stride), [CS] "r"(c_stride),
+                           [COLS_SUM] "r"(cols_sum), [BIAS] "r"(bias), [SCALE] "r"(scale)
                          : "memory", "cc", "t0", "t1", "t2", "t3", "a1", "a2", "a3", "s1", "s2", "s3", "s4", "s5", "v0",
                            "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
                            "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
                            "v28", "v29", "v30", "v31");
     } else {
-        __asm__ volatile(IME1_DQ_BODY_CONV3X3_STRIDE1 IME1_DEQUANT_STORE_8X16_F16
-                         : [M] "+r"(m), [N] "+r"(n), [C] "+r"(c), [A] "+r"(a), [W] "+r"(w)
-                         : [MIN] "f"(min_value), [MAX] "f"(max_value), [KC] "r"(kc), [ATS] "r"(a_tile_stride),
-                           [ARS] "r"(a_row_stride), [CS] "r"(c_stride), [COLS_SUM] "r"(cols_sum), [BIAS] "r"(bias),
-                           [SCALE] "r"(scale)
+        __asm__ volatile(IME1_DQ_BODY_SQUARE_STRIDE1 IME1_DEQUANT_STORE_8X16_F16
+                         : [M] "+r"(m), [N] "+r"(n), [C] "+r"(c), [A] "+&r"(a), [W] "+&r"(w)
+                         : [FW] "i"(FW), [MIN] "f"(min_value), [MAX] "f"(max_value), [KC] "r"(kc),
+                           [ATS] "r"(a_tile_stride), [ARS] "r"(a_row_stride), [CS] "r"(c_stride),
+                           [COLS_SUM] "r"(cols_sum), [BIAS] "r"(bias), [SCALE] "r"(scale)
                          : "memory", "cc", "t0", "t1", "t2", "t3", "a1", "a2", "a3", "s1", "s2", "s3", "s4", "s5", "v0",
                            "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
                            "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
@@ -4740,7 +4751,7 @@ static inline void _spe_sliding_gemm_dequant_impl_8x16c8s3_conv3x3_stride1(size_
     }
 }
 
-#undef IME1_DQ_BODY_CONV3X3_STRIDE1
+#undef IME1_DQ_BODY_SQUARE_STRIDE1
 
 #undef IME1_DEQUANT_STORE_16X8_ROWS
 #undef IME1_DEQUANT_STORE_16X4_ROWS

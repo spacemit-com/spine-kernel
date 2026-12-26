@@ -145,9 +145,8 @@
 
 | 内核 | 工厂 | 直调声明 | 工厂候选顺序 | 涉及状态 |
 | --- | --- | --- | --- | --- |
-| [`spe_direct_conv2d`](convolution.md#spe_direct_conv2d) | `get_spe_direct_conv2d_function` | scalar、ime2 | ime2 → scalar | `stable` |
-| [`spe_direct_conv2d_quantize_channel`](convolution.md#spe_direct_conv2d_quantize_channel) | `get_spe_direct_conv2d_quantize_channel_function` | scalar、ime1、ime2 | ime2 → ime1 → scalar | `stable`、`unverified` |
-| [`spe_direct_conv2d_quantize_single`](convolution.md#spe_direct_conv2d_quantize_single) | `get_spe_direct_conv2d_quantize_single_function` | scalar、ime1 | 缺少工厂定义 | `unverified` |
+| [`spe_direct_conv2d_v2`](convolution.md#spe_direct_conv2d_v2) | `get_spe_direct_conv2d_function_v2` | scalar、ime2 | ime2 → scalar | `stable` |
+| [`spe_direct_conv2d_quantize_v2`](convolution.md#spe_direct_conv2d_quantize_v2) | `get_spe_direct_conv2d_quantize_function_v2` | scalar、ime1、ime2 | ime2 → ime1 → scalar | `stable`、`unverified` |
 | [`spe_dwconv2d_nc`](convolution.md#spe_dwconv2d_nc) | `get_spe_dwconv2d_nc_function` | scalar | rvv → scalar | `stable`、`unverified` |
 | [`spe_dwconv_nc`](convolution.md#spe_dwconv_nc) | `get_spe_dwconv_nc_function` | scalar、rvv | rvv → scalar | `stable` |
 | [`spe_dwconv_nc_quantize_channel`](convolution.md#spe_dwconv_nc_quantize_channel) | `get_spe_dwconv_nc_quantize_channel_function` | scalar、rvv | rvv → scalar | `stable`、`unverified` |
@@ -174,8 +173,8 @@
 | 展开后直接分块 | [`spe_im2col_pack_2d_v2`](image_transform.md#spe_im2col_pack_2d_v2) | 同时检查窗口几何、块形状、填充及切片。普通 Im2Col 的合法形状未必有对应的融合入口 |
 | 浮点 GEMM、MatMul | [`spe_mmt4d_v2`](matrix.md#spe_mmt4d_v2) | 左矩阵为 `M×K`，右矩阵为 `N×K`。按已注册组合为右块选择 `Tile2D` 或 `Tile2D_T` |
 | INT8 GEMM、INT4 权重 | [`spe_mmt4d_quantize_v2`](matrix.md#spe_mmt4d_quantize_v2) | 先定输出类型与后处理，再确定块和压缩轴。检查 [IME2 HP 的累加误差](matrix.md#okf-008) |
-| FP16 直接卷积 | [`spe_direct_conv2d`](convolution.md#spe_direct_conv2d) | 3×3 核，步幅 1 或 2。输出高 7、步幅 2 需要至少 15 行输入，另须补足宽度和通道块 |
-| 逐通道量化直卷积、深度卷积 | [`spe_direct_conv2d_quantize_channel`](convolution.md#spe_direct_conv2d_quantize_channel)、[`spe_dwconv_nc_quantize_channel`](convolution.md#spe_dwconv_nc_quantize_channel) | 直卷积留意半精度输出跨块重叠。深度卷积按窗口组装指针数组，核对 RVV 25、49 路的裁剪限制 |
+| FP16 直接卷积 | [`spe_direct_conv2d_v2`](convolution.md#spe_direct_conv2d_v2) | 3×3 核，步幅 1 或 2。输出高 7、步幅 2 需要至少 15 行输入，另须补足宽度和通道块 |
+| 逐通道量化直卷积、深度卷积 | [`spe_direct_conv2d_quantize_v2`](convolution.md#spe_direct_conv2d_quantize_v2)、[`spe_dwconv_nc_quantize_channel`](convolution.md#spe_dwconv_nc_quantize_channel) | 量化直卷积只接受固定几何。深度卷积按窗口组装指针数组，核对 RVV 25、49 路的裁剪限制 |
 
 例如，输入是连续的 `float[2][8]`，希望逐行做 RMSNorm。选择 `get_spe_layernorm_nc_function(march, typeid(float), true)`，准备 8 个 gamma 和 16 个输出元素，调用时传 `n=2, c=8`。若每行后还有 4 个填充元素，改用单向量入口逐行处理，输入字节偏移每次增加 `12 × sizeof(float)`。两种路径都要检查返回函数和实际输出。
 
@@ -197,7 +196,7 @@
 | [RMSNorm](normalization.md#单向量-rmsnorm-示例) | [LayerNorm 简化模式](normalization.md#spe_layernorm) | 用 double 计算 `1 / sqrt(30/4 + epsilon)`，检查归一化乘数和四个输出，绝对误差小于 1e−6 |
 | [窗口掩码与裁剪](pool_resize.md#平均池化示例) | [平均池化](pool_resize.md#spe_avgpool_nc) | 3×3 窗口排除一个位置，两个通道的均值为 9 和 18，裁剪后为 9 和 10 |
 | [Im2Col](image_transform.md#im2col-切片示例) | [二维窗口展开](image_transform.md#spe_im2col) | 校验三个跨行窗口的 12 个元素及点积 `[18,18,37]` |
-| [FP16 Conv2D](convolution.md#fp16-直接卷积示例) | [半精度直接卷积](convolution.md#spe_direct_conv2d) | 检查步幅 2、三个分块维度的尾部、偏置与裁剪，共 3,927 个输出 |
+| [FP16 Conv2D](convolution.md#fp16-直接卷积示例) | [半精度直接卷积](convolution.md#spe_direct_conv2d_v2) | 检查步幅 2、三个分块维度的尾部、偏置与裁剪，共 3,927 个输出 |
 
 ## 调用约定
 

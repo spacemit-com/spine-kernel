@@ -98,9 +98,8 @@ class Ime2DirectConv2dTest : public ::testing::TestWithParam<std::tuple<int64_t,
                                               static_cast<int64_t>(m * n * sizeof(out_type)),
                                               static_cast<int64_t>(n * sizeof(out_type)) };
 
-        std::vector<BIAS_TYPE> bias =
-            std::move(generateRandomNumbers<BIAS_TYPE>(static_cast<BIAS_TYPE>(0.0f), static_cast<BIAS_TYPE>(10.0f),
-                                                       nc * nr));
+        std::vector<BIAS_TYPE> bias = std::move(
+            generateRandomNumbers<BIAS_TYPE>(static_cast<BIAS_TYPE>(0.0f), static_cast<BIAS_TYPE>(10.0f), nc * nr));
 
         // Configure epilogue parameters
         spe_epilogue_params_t<float> epilogue;
@@ -126,15 +125,16 @@ class Ime2DirectConv2dTest : public ::testing::TestWithParam<std::tuple<int64_t,
         // Skip test if VLENB doesn't match
         if (__riscv_vlenb() == vlenb) {
             // Get kernel functions
-            auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_function(
-                core_info_ime2.arch_info.value, typeid(feature_type), typeid(weight_type), typeid(out_type),
-                { kernel_block::mb, kernel_block::nb, kernel_block::kb }, slide_h, { kernel_h, kernel_w },
-                { stride_h, stride_w }, { dilation_h, dilation_w }, epilogue_type);
+            using Feature  = ConstPackedPtr<feature_type, Tile2D<kernel_block::mb, kernel_block::kb>>;
+            using Weight   = ConstPackedPtr<weight_type, Tile2D<kernel_block::nb, kernel_block::kb>>;
+            using Output   = PackedPtr<out_type, Tile2D<1, 1>>;
+            auto self_func = get_spe_direct_conv2d_function_v2<Feature, Weight, Output>(
+                core_info_ime2.arch_info.value, slide_h, { kernel_h, kernel_w }, { stride_h, stride_w },
+                { dilation_h, dilation_w }, epilogue_type);
 
-            auto ref_func = mlir::speir::spekernel::get_spe_direct_conv2d_function(
-                core_info_scalar.arch_info.value, typeid(feature_type), typeid(weight_type), typeid(out_type),
-                { kernel_block::mb, kernel_block::nb, kernel_block::kb }, slide_h, { kernel_h, kernel_w },
-                { stride_h, stride_w }, { dilation_h, dilation_w }, epilogue_type);
+            auto ref_func = get_spe_direct_conv2d_function_v2<Feature, Weight, Output>(
+                core_info_scalar.arch_info.value, slide_h, { kernel_h, kernel_w }, { stride_h, stride_w },
+                { dilation_h, dilation_w }, epilogue_type);
 
             // Execute reference and target implementations
             ref_func(feature.data(), feature_offset, feature_stride, weight.data(), weight_offset, weight_stride,
@@ -172,26 +172,26 @@ std::vector<std::tuple<int64_t, int64_t, int64_t, int64_t, int64_t>> ime2_genera
         { 1, 1, 1,  16,  8  }, // Minimum viable test
         { 1, 2, 2,  32,  8  }, // Small H/M, exact N=nb
 
-        // ===== Category 2: M around mb=16 =====
+                             // ===== Category 2: M around mb=16 =====
         { 1, 7, 15, 32,  16 }, // M=mb-1
         { 1, 7, 16, 32,  16 }, // M=mb (exact)
         { 1, 7, 17, 32,  16 }, // M=mb+1
 
-        // ===== Category 3: N around nb=32 =====
+                               // ===== Category 3: N around nb=32 =====
         { 1, 7, 7,  16,  16 }, // N<nb
         { 1, 7, 7,  31,  16 }, // N=nb-1
         { 1, 7, 7,  32,  16 }, // N=nb (exact)
         { 1, 7, 7,  33,  16 }, // N=nb+1
         { 1, 7, 7,  64,  16 }, // N=2*nb
 
-        // ===== Category 4: K around kb=8 =====
+                              // ===== Category 4: K around kb=8 =====
         { 1, 7, 7,  32,  7  }, // K=kb-1
         { 1, 7, 7,  32,  8  }, // K=kb (exact)
         { 1, 7, 7,  32,  9  }, // K=kb+1
         { 1, 7, 7,  32,  24 }, // K=3*kb
         { 1, 7, 7,  32,  32 }, // K=4*kb
 
-        // ===== Category 5: Large size stress test =====
+                              // ===== Category 5: Large size stress test =====
         { 1, 7, 32, 128, 64 }, // Large M/N/K
     };
 }
@@ -205,7 +205,6 @@ std::string ime2_generate_direct_conv2d_cases_name(
     return "B" + std::to_string(B) + "H" + std::to_string(H) + "M" + std::to_string(M) + "N" + std::to_string(N) + "K" +
            std::to_string(K);
 }
-
 
 namespace {
 
@@ -224,12 +223,12 @@ struct DirectConv2dF16F16Layout {
     static constexpr int64_t kernel_h = 3;
     static constexpr int64_t kernel_w = 3;
 
-    int64_t mc;
-    int64_t nc;
-    int64_t kc;
-    int64_t feature_batch_stride;
-    int64_t oc_stride;
-    int64_t output_batch_stride;
+    int64_t                mc;
+    int64_t                nc;
+    int64_t                kc;
+    int64_t                feature_batch_stride;
+    int64_t                oc_stride;
+    int64_t                output_batch_stride;
     std::array<int64_t, 4> feature_stride;
     std::array<int64_t, 4> weight_stride;
     std::array<int64_t, 3> out_stride;
@@ -247,14 +246,13 @@ DirectConv2dF16F16Layout GetDirectConv2dF16F16Layout(const DirectConv2dF16F16Sha
                        DirectConv2dF16F16Layout::kernel_w;
     layout.output_batch_stride = shape.h * shape.m * shape.n;
 
-    layout.feature_stride = {
-        static_cast<int64_t>(layout.feature_batch_stride * sizeof(_spe_fp16_)),
-        static_cast<int64_t>(DirectConv2dF16F16Layout::mr * (layout.mc + 1) * DirectConv2dF16F16Layout::kr *
-                             layout.kc * sizeof(_spe_fp16_)),
-        static_cast<int64_t>(layout.kc * DirectConv2dF16F16Layout::kr * DirectConv2dF16F16Layout::mr *
-                             sizeof(_spe_fp16_)),
-        static_cast<int64_t>(DirectConv2dF16F16Layout::mr * DirectConv2dF16F16Layout::kr * sizeof(_spe_fp16_))
-    };
+    layout.feature_stride = { static_cast<int64_t>(layout.feature_batch_stride * sizeof(_spe_fp16_)),
+                              static_cast<int64_t>(DirectConv2dF16F16Layout::mr * (layout.mc + 1) *
+                                                   DirectConv2dF16F16Layout::kr * layout.kc * sizeof(_spe_fp16_)),
+                              static_cast<int64_t>(layout.kc * DirectConv2dF16F16Layout::kr *
+                                                   DirectConv2dF16F16Layout::mr * sizeof(_spe_fp16_)),
+                              static_cast<int64_t>(DirectConv2dF16F16Layout::mr * DirectConv2dF16F16Layout::kr *
+                                                   sizeof(_spe_fp16_)) };
 
     layout.weight_stride = {
         static_cast<int64_t>(DirectConv2dF16F16Layout::kr * layout.kc * DirectConv2dF16F16Layout::kernel_h *
@@ -275,44 +273,45 @@ DirectConv2dF16F16Layout GetDirectConv2dF16F16Layout(const DirectConv2dF16F16Sha
 void FillDirectConv2dF16F16Data(std::vector<_spe_fp16_> & feature, std::vector<_spe_fp16_> & weight) {
     for (size_t i = 0; i < feature.size(); ++i) {
         const int pattern = static_cast<int>(i % 11) - 5;
-        feature[i]       = static_cast<_spe_fp16_>(static_cast<float>(pattern) * 0.125f);
+        feature[i]        = static_cast<_spe_fp16_>(static_cast<float>(pattern) * 0.125f);
     }
     for (size_t i = 0; i < weight.size(); ++i) {
         const int pattern = static_cast<int>((i * 3) % 13) - 6;
-        weight[i]        = static_cast<_spe_fp16_>(static_cast<float>(pattern) * 0.0625f);
+        weight[i]         = static_cast<_spe_fp16_>(static_cast<float>(pattern) * 0.0625f);
     }
 }
 
 void FillDirectConv2dF16F16HpBias(std::vector<_spe_fp16_> & bias) {
-    static const float values[] = { -9.0f, -3.5f, -1.25f, -0.5f, 0.0f, 0.25f, 1.0f, 3.5f,
+    static const float values[] = { -9.0f, -3.5f, -1.25f, -0.5f,  0.0f,  0.25f,  1.0f, 3.5f,
                                     6.0f,  9.0f,  12.0f,  -12.0f, 2.25f, -2.75f, 4.5f, -4.25f };
     for (size_t i = 0; i < bias.size(); ++i) {
         bias[i] = static_cast<_spe_fp16_>(values[i % (sizeof(values) / sizeof(values[0]))]);
     }
 }
 
-void RunIme2DirectConv2dF16F16HpBias(const DirectConv2dF16F16Shape &     shape,
-                                     const DirectConv2dF16F16Layout &    layout,
-                                     std::vector<_spe_fp16_> &           feature,
-                                     std::vector<_spe_fp16_> &           weight,
-                                     std::vector<_spe_fp16_> &           out,
-                                     std::vector<_spe_fp16_> &           bias,
-                                     spe_epilogue_params_t<float> &      epilogue,
-                                     int64_t                         n_start = 0) {
+void RunIme2DirectConv2dF16F16HpBias(const DirectConv2dF16F16Shape &  shape,
+                                     const DirectConv2dF16F16Layout & layout,
+                                     std::vector<_spe_fp16_> &        feature,
+                                     std::vector<_spe_fp16_> &        weight,
+                                     std::vector<_spe_fp16_> &        out,
+                                     std::vector<_spe_fp16_> &        bias,
+                                     spe_epilogue_params_t<float> &   epilogue,
+                                     int64_t                          n_start = 0) {
     auto core_info_ime2                                      = SpineCoreInfo();
     core_info_ime2.arch_info.fields.vector_info              = __riscv_vlenb();
     core_info_ime2.arch_info.fields.core_ext_info.fields.rvv = (1 << 0);
     core_info_ime2.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
 
-    auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_function(
-        core_info_ime2.arch_info.value, typeid(_spe_fp16_), typeid(_spe_fp16_), typeid(_spe_fp16_),
-        { DirectConv2dF16F16Layout::mr, DirectConv2dF16F16Layout::nr, DirectConv2dF16F16Layout::kr }, 1, { 3, 3 },
-        { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP);
+    auto self_func = get_spe_direct_conv2d_function_v2<
+        ConstPackedPtr<_spe_fp16_, Tile2D<DirectConv2dF16F16Layout::mr, DirectConv2dF16F16Layout::kr>>,
+        ConstPackedPtr<_spe_fp16_, Tile2D<DirectConv2dF16F16Layout::nr, DirectConv2dF16F16Layout::kr>>,
+        PackedPtr<_spe_fp16_, Tile2D<1, 1>>>(core_info_ime2.arch_info.value, 1, { 3, 3 }, { 1, 1 }, { 1, 1 },
+                                             EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP);
     ASSERT_NE(self_func, nullptr);
 
-    epilogue.parameters.AddBias.bias          = reinterpret_cast<float *>(bias.data());
-    epilogue.parameters.AddBias.bias_stride_0 = DirectConv2dF16F16Layout::nr * sizeof(_spe_fp16_);
-    epilogue.parameters.AddBias.bias_stride_1 = sizeof(_spe_fp16_);
+    epilogue.parameters.AddBias.bias           = reinterpret_cast<float *>(bias.data());
+    epilogue.parameters.AddBias.bias_stride_0  = DirectConv2dF16F16Layout::nr * sizeof(_spe_fp16_);
+    epilogue.parameters.AddBias.bias_stride_1  = sizeof(_spe_fp16_);
     epilogue.parameters.MinMaxClip.f_min_value = -8.0f;
     epilogue.parameters.MinMaxClip.f_max_value = 8.0f;
 
@@ -320,22 +319,22 @@ void RunIme2DirectConv2dF16F16HpBias(const DirectConv2dF16F16Shape &     shape,
               layout.out_stride, shape.b, shape.h, shape.m, shape.n, shape.k, 0, n_start, &epilogue);
 }
 
-std::vector<_spe_fp16_> NaiveDirectConv2dF16F16HpBias(const DirectConv2dF16F16Shape & shape,
+std::vector<_spe_fp16_> NaiveDirectConv2dF16F16HpBias(const DirectConv2dF16F16Shape &  shape,
                                                       const DirectConv2dF16F16Layout & layout,
                                                       const std::vector<_spe_fp16_> &  feature,
                                                       const std::vector<_spe_fp16_> &  weight,
                                                       const std::vector<_spe_fp16_> &  bias,
-                                                      float min_value,
-                                                      float max_value) {
+                                                      float                            min_value,
+                                                      float                            max_value) {
     std::vector<_spe_fp16_> ref(shape.b * layout.output_batch_stride);
-    const auto * feature_bytes = reinterpret_cast<const int8_t *>(feature.data());
-    const auto * weight_bytes  = reinterpret_cast<const int8_t *>(weight.data());
+    const auto *            feature_bytes = reinterpret_cast<const int8_t *>(feature.data());
+    const auto *            weight_bytes  = reinterpret_cast<const int8_t *>(weight.data());
 
     for (int64_t bi = 0; bi < shape.b; ++bi) {
         for (int64_t hi = 0; hi < shape.h; ++hi) {
             for (int64_t mi = 0; mi < shape.m; ++mi) {
                 for (int64_t ni = 0; ni < shape.n; ++ni) {
-                    float acc = 0.0f;
+                    float         acc    = 0.0f;
                     const int64_t nc_idx = ni / DirectConv2dF16F16Layout::nr;
                     const int64_t n_idx  = ni % DirectConv2dF16F16Layout::nr;
                     for (int64_t ki = 0; ki < layout.kc; ++ki) {
@@ -359,17 +358,18 @@ std::vector<_spe_fp16_> NaiveDirectConv2dF16F16HpBias(const DirectConv2dF16F16Sh
                                     const auto lhs_val = static_cast<float>(
                                         feature_data[ki * DirectConv2dF16F16Layout::mr * DirectConv2dF16F16Layout::kr +
                                                      lhs_m_index * DirectConv2dF16F16Layout::kr + kk]);
-                                    const auto rhs_val = static_cast<float>(
-                                        weight_data[n_idx * DirectConv2dF16F16Layout::kr + kk]);
+                                    const auto rhs_val =
+                                        static_cast<float>(weight_data[n_idx * DirectConv2dF16F16Layout::kr + kk]);
                                     acc += lhs_val * rhs_val;
                                 }
                             }
                         }
                     }
 
-                    _spe_fp16_ out_val = static_cast<_spe_fp16_>(acc) + bias[nc_idx * DirectConv2dF16F16Layout::nr + n_idx];
-                    out_val            = std::max(out_val, static_cast<_spe_fp16_>(min_value));
-                    out_val            = std::min(out_val, static_cast<_spe_fp16_>(max_value));
+                    _spe_fp16_ out_val =
+                        static_cast<_spe_fp16_>(acc) + bias[nc_idx * DirectConv2dF16F16Layout::nr + n_idx];
+                    out_val = std::max(out_val, static_cast<_spe_fp16_>(min_value));
+                    out_val = std::min(out_val, static_cast<_spe_fp16_>(max_value));
                     ref[(bi * shape.h + hi) * shape.m * shape.n + mi * shape.n + ni] = out_val;
                 }
             }
@@ -390,7 +390,7 @@ TEST(Ime2DirectConv2dF16F16HpBiasEpilogueTargetedTest, BiasOnlyMatchesFp16Bias) 
     for (int64_t m : m_values) {
         for (int64_t n : n_values) {
             SCOPED_TRACE("M" + std::to_string(m) + "N" + std::to_string(n));
-            const DirectConv2dF16F16Shape shape = { 1, 2, m, n, 8 };
+            const DirectConv2dF16F16Shape shape  = { 1, 2, m, n, 8 };
             const auto                    layout = GetDirectConv2dF16F16Layout(shape);
 
             std::vector<_spe_fp16_> feature(shape.b * layout.feature_batch_stride, static_cast<_spe_fp16_>(0.0f));
@@ -408,8 +408,8 @@ TEST(Ime2DirectConv2dF16F16HpBiasEpilogueTargetedTest, BiasOnlyMatchesFp16Bias) 
                 for (int64_t hi = 0; hi < shape.h; ++hi) {
                     for (int64_t mi = 0; mi < shape.m; ++mi) {
                         for (int64_t ni = 0; ni < shape.n; ++ni) {
-                            const int64_t nc_idx = ni / DirectConv2dF16F16Layout::nr;
-                            const int64_t n_idx  = ni % DirectConv2dF16F16Layout::nr;
+                            const int64_t nc_idx   = ni / DirectConv2dF16F16Layout::nr;
+                            const int64_t n_idx    = ni % DirectConv2dF16F16Layout::nr;
                             auto          expected = bias[nc_idx * DirectConv2dF16F16Layout::nr + n_idx];
                             expected               = std::max(expected, static_cast<_spe_fp16_>(-8.0f));
                             expected               = std::min(expected, static_cast<_spe_fp16_>(8.0f));
@@ -423,13 +423,12 @@ TEST(Ime2DirectConv2dF16F16HpBiasEpilogueTargetedTest, BiasOnlyMatchesFp16Bias) 
     }
 }
 
-
 TEST(Ime2DirectConv2dF16F16HpBiasNStartTest, UsesNStartForBiasBlock) {
     if (__riscv_vlenb() != 128) {
         GTEST_SKIP() << "__riscv_vlenb() must equal 128!\n";
     }
 
-    const DirectConv2dF16F16Shape shape = { 1, 2, 17, 32, 8 };
+    const DirectConv2dF16F16Shape shape  = { 1, 2, 17, 32, 8 };
     const auto                    layout = GetDirectConv2dF16F16Layout(shape);
 
     std::vector<_spe_fp16_> feature(shape.b * layout.feature_batch_stride, static_cast<_spe_fp16_>(0.0f));
@@ -440,7 +439,7 @@ TEST(Ime2DirectConv2dF16F16HpBiasNStartTest, UsesNStartForBiasBlock) {
     std::vector<_spe_fp16_> bias(2 * DirectConv2dF16F16Layout::nr, static_cast<_spe_fp16_>(0.0f));
 
     for (int64_t n = 0; n < DirectConv2dF16F16Layout::nr; ++n) {
-        bias[n] = static_cast<_spe_fp16_>(-4.0f);
+        bias[n]                                = static_cast<_spe_fp16_>(-4.0f);
         bias[DirectConv2dF16F16Layout::nr + n] = static_cast<_spe_fp16_>(1.0f + static_cast<float>(n % 7) * 0.5f);
     }
 
@@ -465,14 +464,16 @@ TEST(Ime2DirectConv2dF16F16HpBiasIndependentRefTest, MatchesNaiveReference) {
         GTEST_SKIP() << "__riscv_vlenb() must equal 128!\n";
     }
 
-    const std::vector<DirectConv2dF16F16Shape> shapes = { { 1, 1, 1, 16, 8 },
-                                                           { 1, 2, 15, 31, 16 },
-                                                           { 1, 2, 16, 32, 9 },
-                                                           { 1, 2, 17, 33, 16 },
-                                                           { 1, 2, 7, 64, 24 } };
+    const std::vector<DirectConv2dF16F16Shape> shapes = {
+        { 1, 1, 1,  16, 8  },
+        { 1, 2, 15, 31, 16 },
+        { 1, 2, 16, 32, 9  },
+        { 1, 2, 17, 33, 16 },
+        { 1, 2, 7,  64, 24 }
+    };
     for (const auto & shape : shapes) {
-        SCOPED_TRACE("B" + std::to_string(shape.b) + "H" + std::to_string(shape.h) + "M" +
-                     std::to_string(shape.m) + "N" + std::to_string(shape.n) + "K" + std::to_string(shape.k));
+        SCOPED_TRACE("B" + std::to_string(shape.b) + "H" + std::to_string(shape.h) + "M" + std::to_string(shape.m) +
+                     "N" + std::to_string(shape.n) + "K" + std::to_string(shape.k));
         const auto layout = GetDirectConv2dF16F16Layout(shape);
 
         std::vector<_spe_fp16_> feature(shape.b * layout.feature_batch_stride, static_cast<_spe_fp16_>(0.0f));
@@ -486,8 +487,8 @@ TEST(Ime2DirectConv2dF16F16HpBiasIndependentRefTest, MatchesNaiveReference) {
         spe_epilogue_params_t<float> epilogue{};
         RunIme2DirectConv2dF16F16HpBias(shape, layout, feature, weight, out, bias, epilogue);
         auto ref = NaiveDirectConv2dF16F16HpBias(shape, layout, feature, weight, bias,
-                                                epilogue.parameters.MinMaxClip.f_min_value,
-                                                epilogue.parameters.MinMaxClip.f_max_value);
+                                                 epilogue.parameters.MinMaxClip.f_min_value,
+                                                 epilogue.parameters.MinMaxClip.f_max_value);
         CheckValue(out, ref, TEST_FP16_RTOL, TEST_FP16_ATOL);
     }
 }

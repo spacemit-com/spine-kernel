@@ -88,12 +88,14 @@ void ime1_bench_direct_conv2d_quantize_channel(benchmark::State & state) {
 
     auto run = [&](void * plhs, void * prhs) {
         auto core_info = Backend::GetCoreInfo();
-        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-            core_info.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type),
-            { mlir::speir::spekernel::spe_kernel_block_m8n16k8::mb,
-              mlir::speir::spekernel::spe_kernel_block_m8n16k8::nb,
-              mlir::speir::spekernel::spe_kernel_block_m8n16k8::kb },
-            1, { 3, 3 }, { 1, 1 }, { 1, 1 }, epilogue_type);
+        using Block =
+            std::conditional_t<std::is_same_v<Backend, Ime2Backend>, mlir::speir::spekernel::spe_kernel_block_m16n32k16,
+                               mlir::speir::spekernel::spe_kernel_block_m8n16k8>;
+        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_function_v2<
+            mlir::speir::ConstPackedPtr<lhs_type, mlir::speir::Tile2D<Block::mb, Block::kb>>,
+            mlir::speir::ConstPackedPtr<rhs_type, mlir::speir::Tile2D<Block::nb, Block::kb>>,
+            mlir::speir::PackedPtr<out_type, mlir::speir::Tile2D<1, 1>>>(core_info.arch_info.value, 1, { 3, 3 },
+                                                                         { 1, 1 }, { 1, 1 }, epilogue_type);
         if (!self_func) {
             state.SkipWithError("direct_conv2d_quantize_channel function is not registered for this benchmark case");
             return;
@@ -141,12 +143,21 @@ BENCHMARK_TEMPLATE(ime1_bench_direct_conv2d_quantize_channel,
     ->UseRealTime();
 #endif  // BENCH_REGISTER_IME1
 #if defined(BENCH_REGISTER_IME2)
+static void ime2_bench_direct_conv2d_quantize_channel_cases(benchmark::internal::Benchmark * b) {
+    b->ArgNames(ime1_bench_direct_conv2d_quantize_channel_arg_names_tcm);
+    for (bool lhs_tcm : { false, true }) {
+        for (bool rhs_tcm : { false, true }) {
+            b->Args({ 1, 1, 16, 32, 256, 16, 32, 16, 3, 3, 1, lhs_tcm, rhs_tcm });
+        }
+    }
+}
+
 BENCHMARK_TEMPLATE(ime1_bench_direct_conv2d_quantize_channel,
                    Ime2Backend,
                    int8_t,
                    int8_t,
                    int8_t,
                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
-    ->Apply(ime1_bench_direct_conv2d_quantize_channel_cases)
+    ->Apply(ime2_bench_direct_conv2d_quantize_channel_cases)
     ->UseRealTime();
 #endif  // BENCH_REGISTER_IME2

@@ -107,12 +107,11 @@ template <typename Backend> void bench_direct_conv2d_quantize_channel_x8x8_k5s1d
     epilogue.parameters.MinMaxClip.max_value = static_cast<int32_t>(mlir::speir::numeric_limits_max<int8_t>());
 
     auto core_info = Backend::GetCoreInfo();
-    auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-        core_info.arch_info.value, typeid(int8_t), typeid(int8_t), typeid(int8_t),
-        { mlir::speir::spekernel::spe_kernel_block_m16n32k16::mb,
-          mlir::speir::spekernel::spe_kernel_block_m16n32k16::nb,
-          mlir::speir::spekernel::spe_kernel_block_m16n32k16::kb },
-        1, { 5, 5 }, { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
+    auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_function_v2<
+        mlir::speir::ConstPackedPtr<int8_t, mlir::speir::Tile2D<16, 16>>,
+        mlir::speir::ConstPackedPtr<int8_t, mlir::speir::Tile2D<32, 16>>,
+        mlir::speir::PackedPtr<int8_t, mlir::speir::Tile2D<1, 1>>>(core_info.arch_info.value, 1, { 5, 5 }, { 1, 1 },
+                                                                   { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT);
     if (!self_func) {
         state.SkipWithError("direct_conv2d_quantize_channel x8x8 k5s1d1 function not found");
         return;
