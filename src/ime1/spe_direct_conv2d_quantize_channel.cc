@@ -3,8 +3,6 @@
 
 #include "spe_kernel_helper.h"
 
-#include "spe_direct_conv2d_v2.h"
-
 namespace mlir::speir::spekernel::ime1 {
 
 SPE_DIRECT_V2_TEMPLATE
@@ -28,7 +26,21 @@ spe_direct_conv2d_function_def get_spe_direct_conv2d_quantize_function_v2(uint64
     if (!(info.fields.core_ext_info.fields.ime & SPE_ARCH_IME1)) {
         return nullptr;
     }
-    static const detail::DirectEntry entries[] = { SPE_DIRECT_IME1_SHAPES };
+    static const detail::DirectEntry entries[] = {
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n16k8, 1, 1, 3, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n16k8, 1, 1, 5, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n16k8, 1, 1, 7, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n16k8, 1, 1, 11, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n16k8, 1, 3, 3, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n16k8, 1, 3, 3, 2),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n16k8, 1, 5, 5, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n16k8, 1, 7, 7, 2),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n8k8, 2, 3, 3, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n4k8, 1, 3, 3, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n8k8, 1, 3, 3, 1),
+        SPE_DIRECT_INT8(_spe_fp16_, spe_kernel_block_m8n16k8, 1, 3, 3, 1, 1,
+                        EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT),
+    };
     return detail::select_direct(entries, operands, slide_h, kernel_shape, strides, dilations, epilogue);
 }
 }  // namespace mlir::speir::spekernel::ime1

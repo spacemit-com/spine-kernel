@@ -3,8 +3,6 @@
 
 #include "spe_direct_conv2d_f16f16_inner_kernel.h"
 
-#include "spe_direct_conv2d_v2.h"
-
 namespace mlir::speir::spekernel::ime2 {
 
 template <>
@@ -300,7 +298,14 @@ spe_direct_conv2d_function_def get_spe_direct_conv2d_function_v2(uint64_t       
     if (!(info.fields.core_ext_info.fields.ime & SPE_ARCH_IME2)) {
         return nullptr;
     }
-    static const detail::DirectEntry entries[] = { SPE_DIRECT_HALF_SHAPES };
+    static const detail::DirectEntry entries[] = {
+        SPE_DIRECT_ENTRY(spe_direct_conv2d_v2, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, 1, 3, 3, 1, 1,
+                         EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP),
+        SPE_DIRECT_ENTRY(spe_direct_conv2d_v2, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, 1, 3, 3, 1, 1,
+                         EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP),
+        SPE_DIRECT_ENTRY(spe_direct_conv2d_v2, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, 1, 3, 3, 2, 2,
+                         EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP),
+    };
     return detail::select_direct(entries, operands, slide_h, kernel_shape, strides, dilations, epilogue);
 }
 }  // namespace mlir::speir::spekernel::ime2

@@ -3,8 +3,6 @@
 
 #include "spe_kernel_helper.h"
 
-#include "spe_direct_conv2d_v2.h"
-
 namespace mlir::speir::spekernel::ime2 {
 
 SPE_DIRECT_V2_TEMPLATE
@@ -28,7 +26,17 @@ spe_direct_conv2d_function_def get_spe_direct_conv2d_quantize_function_v2(uint64
     if (!(info.fields.core_ext_info.fields.ime & SPE_ARCH_IME2)) {
         return nullptr;
     }
-    static const detail::DirectEntry entries[] = { SPE_DIRECT_IME2_SHAPES };
+    static const detail::DirectEntry entries[] = {
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n32k16, 1, 1, 3, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n32k16, 1, 1, 5, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n32k16, 1, 1, 7, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n32k16, 1, 1, 11, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n32k16, 1, 3, 3, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n32k16, 1, 3, 3, 2),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n32k16, 1, 5, 5, 1),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m16n32k16, 1, 7, 7, 2),
+        SPE_DIRECT_OUTPUTS(spe_kernel_block_m8n32k16, 2, 3, 3, 1),
+    };
     return detail::select_direct(entries, operands, slide_h, kernel_shape, strides, dilations, epilogue);
 }
 }  // namespace mlir::speir::spekernel::ime2
