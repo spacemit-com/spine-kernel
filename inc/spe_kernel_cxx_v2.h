@@ -7,6 +7,53 @@
 
 namespace mlir::speir::spekernel {
 
+GET_OP_DECL_DIRECT_CONV2D_V2;
+GET_OP_DECL_DIRECT_CONV2D_QUANTIZE_V2;
+
+template <class A, class B, class C>
+spe_direct_conv2d_function_def get_spe_direct_conv2d_function_v2(uint64_t                   march,
+                                                                 int                        slide_h,
+                                                                 const std::array<int, 2> & kernel_shape,
+                                                                 const std::array<int, 2> & strides,
+                                                                 const std::array<int, 2> & dilations,
+                                                                 size_t                     epilogue) {
+    if constexpr (is_direct_layout<A, B, C>) {
+        return get_spe_direct_conv2d_function_v2(march, typeid(spe_mmt4d_operands_t<A, B, C>), slide_h, kernel_shape,
+                                                 strides, dilations, epilogue);
+    }
+    return nullptr;
+}
+
+template <class A, class B, class C>
+spe_direct_conv2d_function_def get_spe_direct_conv2d_quantize_function_v2(uint64_t                   march,
+                                                                          int                        slide_h,
+                                                                          const std::array<int, 2> & kernel_shape,
+                                                                          const std::array<int, 2> & strides,
+                                                                          const std::array<int, 2> & dilations,
+                                                                          size_t                     epilogue) {
+    if constexpr (is_direct_layout<A, B, C>) {
+        return get_spe_direct_conv2d_quantize_function_v2(march, typeid(spe_mmt4d_operands_t<A, B, C>), slide_h,
+                                                          kernel_shape, strides, dilations, epilogue);
+    }
+    return nullptr;
+}
+
+template <class A, class B, class C, auto kernel>
+inline void spe_direct_conv2d_entry_v2(MEMREF_ARGDEF_STRIDEN_CXX(A, feature, 4),
+                                       MEMREF_ARGDEF_STRIDEN_CXX(B, weight, 4),
+                                       MEMREF_ARGDEF_STRIDEN_CXX(C, out, 3),
+                                       int64_t b,
+                                       int64_t h,
+                                       int64_t m,
+                                       int64_t n,
+                                       int64_t k,
+                                       int64_t m_start,
+                                       int64_t n_start,
+                                       void *  epilogue) {
+    kernel(memref_view<A>(feature, feature_offset), feature_stride, memref_view<B>(weight, weight_offset),
+           weight_stride, memref_view<C>(out, out_offset), out_stride, b, h, m, n, k, m_start, n_start, epilogue);
+}
+
 GET_OP_DECL_MMT4D_V2;
 GET_OP_DECL_MMT4D_QUANTIZE_V2;
 GET_OP_DECL_MMT4D_ADD_V2;

@@ -79,9 +79,11 @@ void bench_direct_conv2d(benchmark::State & state) {
     auto run = [&](void * plhs, void * prhs) {
         auto core_info = Backend::GetCoreInfo();
 
-        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_function(
-            core_info.arch_info.value, typeid(lhs_type), typeid(rhs_type), typeid(out_type),
-            { (int) mb, (int) nb, (int) kb }, 1, { (int) kh, (int) kw }, { (int) stride, (int) stride }, { 1, 1 },
+        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_function_v2<
+            mlir::speir::ConstPackedPtr<lhs_type, mlir::speir::Tile2D<16, 8>>,
+            mlir::speir::ConstPackedPtr<rhs_type, mlir::speir::Tile2D<32, 8>>,
+            mlir::speir::PackedPtr<out_type, mlir::speir::Tile2D<1, 1>>>(
+            core_info.arch_info.value, 1, { (int) kh, (int) kw }, { (int) stride, (int) stride }, { 1, 1 },
             epilogue_type);
         if (!self_func) {
             state.SkipWithError("direct_conv2d function is not registered for this benchmark case");

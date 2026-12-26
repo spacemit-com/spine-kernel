@@ -5,12 +5,8 @@
  * @file test_direct_conv2d_quantize_channel_x8x8.cc
  * @brief Unit tests for IME1 Direct Conv2D quantized channel operations (x8x8 packing)
  *
- * This file contains COMPLETE test cases for IME1 Direct Conv2D with channel-wise
- * quantization. All func_table entries in spe_direct_conv2d_quantize_channel.cc
- * are covered (28 configurations × 2 bias modes = 56 test suites).
- *
  * Coverage:
- * - Kernel sizes: 1x3, 1x5, 1x7, 1x11, 3x3
+ * - Kernel sizes: 1x3, 1x5, 1x7, 1x11, 3x3, 5x5, 7x7
  * - Kernel blocks: m8n16k8, m8n8k8, m16n4k8, m16n8k8
  * - Output types: int8 (requant), float (dequant), fp16 (dequant), fp16 (hp_requant)
  * - Slide H: 1, 2
@@ -100,21 +96,25 @@ class Ime1DirectConv2dQuantizeChannelTest
         std::vector<int32_t> cols_sum =
             std::move(generateRandomNumbers((int32_t) TEST_INT32_MIN, (int32_t) TEST_INT32_MAX, nc * nr));
 
-        std::vector<float> scale = std::move(generateRandomNumbers((float) 0.00125f, (float) 0.5f, nc * nr));
+        using Scale                     = EpilogueScaleType<epilogue_type>;
+        using Bias                      = EpilogueBiasType<epilogue_type>;
+        const auto         scale_values = generateRandomNumbers(0.00125f, 0.5f, nc * nr);
+        std::vector<Scale> scale(scale_values.begin(), scale_values.end());
 
         int32_t zero_point = 8;
 
-        std::vector<float> bias = std::move(generateRandomNumbers((float) -100, (float) 100, nc * nr));
+        const auto        bias_values = generateRandomNumbers(-100.f, 100.f, nc * nr);
+        std::vector<Bias> bias(bias_values.begin(), bias_values.end());
 
         spe_epilogue_params_t<float> epilogue{};
         epilogue.parameters.MMT4D.cols_sum                   = cols_sum.data();
         epilogue.parameters.MMT4D.cols_sum_stride_0          = nr * sizeof(int32_t);
-        epilogue.parameters.ReQuantAndDeQuant.scale          = scale.data();
-        epilogue.parameters.ReQuantAndDeQuant.scale_stride_0 = nr * sizeof(float);
+        epilogue.parameters.ReQuantAndDeQuant.scale          = reinterpret_cast<float *>(scale.data());
+        epilogue.parameters.ReQuantAndDeQuant.scale_stride_0 = nr * sizeof(Scale);
         epilogue.parameters.ReQuantAndDeQuant.zero_point     = zero_point;
         if constexpr (has_bias) {
-            epilogue.parameters.AddBias.bias          = bias.data();
-            epilogue.parameters.AddBias.bias_stride_0 = nr * sizeof(float);
+            epilogue.parameters.AddBias.bias          = reinterpret_cast<float *>(bias.data());
+            epilogue.parameters.AddBias.bias_stride_0 = nr * sizeof(Bias);
         } else {
             epilogue.parameters.AddBias.bias          = nullptr;
             epilogue.parameters.AddBias.bias_stride_0 = 0;
@@ -132,19 +132,24 @@ class Ime1DirectConv2dQuantizeChannelTest
         auto core_info_scalar                                      = SpineCoreInfo();
         core_info_scalar.arch_info.fields.core_ext_info.fields.rvv = 0;
         core_info_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
-        auto self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-            core_info_ime1.arch_info.value, typeid(feature_type), typeid(weight_type), typeid(out_type),
+        using Feature  = ConstPackedPtr<feature_type, Tile2D<kernel_block::mb, kernel_block::kb>>;
+        using Weight   = ConstPackedPtr<weight_type, Tile2D<kernel_block::nb, kernel_block::kb>>;
+        using Output   = PackedPtr<out_type, Tile2D<1, 1>>;
+        auto self_func = get_spe_direct_conv2d_quantize_function_v2<Feature, Weight, Output>(
+            core_info_ime1.arch_info.value, slide_h, { kernel_h, kernel_w }, { stride_h, stride_w },
+            { dilation_h, dilation_w }, epilogue_type);
 
-            { kernel_block::mb, kernel_block::nb, kernel_block::kb }, slide_h, { kernel_h, kernel_w },
-            { stride_h, stride_w }, { dilation_h, dilation_w }, epilogue_type);
-
-        auto ref_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-            core_info_scalar.arch_info.value, typeid(feature_type), typeid(weight_type), typeid(out_type),
-
-            { kernel_block::mb, kernel_block::nb, kernel_block::kb }, slide_h, { kernel_h, kernel_w },
-            { stride_h, stride_w }, { dilation_h, dilation_w }, epilogue_type);
+        auto ref_func = get_spe_direct_conv2d_quantize_function_v2<Feature, Weight, Output>(
+            core_info_scalar.arch_info.value, slide_h, { kernel_h, kernel_w }, { stride_h, stride_w },
+            { dilation_h, dilation_w }, epilogue_type);
         ASSERT_NE(self_func, nullptr);
         ASSERT_NE(ref_func, nullptr);
+        using Entry = void (*)(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, feature, 4),
+                               MEMREF_ARGDEF_STRIDEN_CXX(int8_t, weight, 4), MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 3),
+                               int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, void *);
+        ASSERT_NE(self_func.template target<Entry>(), nullptr);
+        ASSERT_NE(ref_func.template target<Entry>(), nullptr);
+        EXPECT_NE(*self_func.template target<Entry>(), *ref_func.template target<Entry>());
         ref_func(feature.data(), feature_offset, feature_stride, weight.data(), weight_offset, weight_stride,
                  out_ref.data(), out_offset, out_stride, b, h, m, n, k, m_start, n_start, &epilogue);
         self_func(feature.data(), feature_offset, feature_stride, weight.data(), weight_offset, weight_stride,
@@ -1170,6 +1175,69 @@ REGISTER_IME1_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(s8s8f16_m8n16_slide1_k3x3_s1x1
                                                   true,
                                                   ime1_generate_direct_conv2d_quantize_channel_cases());
 
+static std::vector<std::tuple<int64_t, int64_t, int64_t, int64_t, int64_t>> ime1_large_square_cases() {
+    return {
+        { 1, 1, 1,  1,  1  },
+        { 2, 3, 9,  17, 9  },
+        { 1, 2, 17, 33, 33 }
+    };
+}
+
+#define REGISTER_LARGE_SQUARE(NAME, OUT, FW, S, EPI)                                                                   \
+    REGISTER_IME1_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(NAME##_b0, int8_t, int8_t, OUT, spe_kernel_block_m8n16k8, 1, FW, \
+                                                      FW, S, S, 1, 1, EPI, false, ime1_large_square_cases())           \
+    REGISTER_IME1_DIRECT_CONV2D_QUANTIZE_CHANNEL_TEST(NAME##_b1, int8_t, int8_t, OUT, spe_kernel_block_m8n16k8, 1, FW, \
+                                                      FW, S, S, 1, 1, EPI, true, ime1_large_square_cases())
+
+REGISTER_LARGE_SQUARE(s8s8s8_k5x5_s1, int8_t, 5, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
+REGISTER_LARGE_SQUARE(s8s8f32_k5x5_s1, float, 5, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT)
+REGISTER_LARGE_SQUARE(s8s8f16_k5x5_s1, _spe_fp16_, 5, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT)
+REGISTER_LARGE_SQUARE(s8s8s8_k7x7_s2, int8_t, 7, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)
+REGISTER_LARGE_SQUARE(s8s8f32_k7x7_s2, float, 7, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT)
+REGISTER_LARGE_SQUARE(s8s8f16_k7x7_s2, _spe_fp16_, 7, 2, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT)
+
+#undef REGISTER_LARGE_SQUARE
+
+TEST(Ime1DirectConv2dHpRequant, WritesAllFp16ChannelsAcrossBlocks) {
+    // A zero dot makes each result equal to its channel-specific bias. A scalar
+    // versus IME comparison alone would miss a shared byte/element offset bug.
+    using A                   = ConstPackedPtr<int8_t, Tile2D<8, 8>>;
+    using B                   = ConstPackedPtr<int8_t, Tile2D<16, 8>>;
+    using C                   = PackedPtr<_spe_fp16_, Tile2D<1, 1>>;
+    constexpr int64_t       n = 33, pitch = 37, width = 2, nb = 16, padded_n = 48;
+    std::vector<int8_t>     x(3 * 2 * 8 * 8, 0), w(padded_n * 3 * 3 * 8, 0);
+    std::vector<_spe_fp16_> scale(padded_n, 1), bias(padded_n);
+    for (int i = 0; i < padded_n; ++i) {
+        bias[i] = static_cast<_spe_fp16_>(i + 1);
+    }
+    spe_epilogue_params_t<float> ep{};
+    ep.parameters.ReQuantAndDeQuant.scale          = reinterpret_cast<float *>(scale.data());
+    ep.parameters.ReQuantAndDeQuant.scale_stride_0 = nb * sizeof(_spe_fp16_);
+    ep.parameters.AddBias.bias                     = reinterpret_cast<float *>(bias.data());
+    ep.parameters.AddBias.bias_stride_0            = nb * sizeof(_spe_fp16_);
+    ep.parameters.MinMaxClip.min_value             = -128;
+    ep.parameters.MinMaxClip.max_value             = 127;
+
+    SpineCoreInfo ime1{};
+    ime1.arch_info.fields.vector_info              = __riscv_vlenb();
+    ime1.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME1;
+    for (const auto arch : std::array<uint64_t, 2>{ 0, ime1.arch_info.value }) {
+        auto kernel = get_spe_direct_conv2d_quantize_function_v2<A, B, C>(arch, 1, { 3, 3 }, { 1, 1 }, { 1, 1 },
+                                                                          EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT);
+        ASSERT_TRUE(kernel);
+        constexpr int64_t       step = pitch * sizeof(_spe_fp16_);
+        std::vector<_spe_fp16_> out(width * pitch, -99);
+        kernel(x.data(), 0, { 384, 128, 64, 64 }, w.data(), 0, { 1152, 1152, 384, 128 }, out.data(), 0,
+               { width * step, width * step, step }, 1, 1, width, n, 8, 0, 0, &ep);
+        for (int i = 0; i < width; ++i) {
+            for (int j = 0; j < pitch; ++j) {
+                EXPECT_EQ(static_cast<float>(out[i * pitch + j]), j < n ? j + 1 : -99)
+                    << "arch=" << arch << " row=" << i << " channel=" << j;
+            }
+        }
+    }
+}
+
 TEST(Ime1DirectConv2dQuantizeChannelFactory, RejectsMismatchedInputDtypeAndDirectTemplateLink) {
     SpineCoreInfo core_ime1{};
     core_ime1.arch_info.fields.vector_info              = __riscv_vlenb();
@@ -1177,19 +1245,33 @@ TEST(Ime1DirectConv2dQuantizeChannelFactory, RejectsMismatchedInputDtypeAndDirec
     core_ime1.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME1;
 
     // Regression check: IME1 factory must compare in_dtype_def against in_dtype (not itself).
-    auto bad_in = get_spe_direct_conv2d_quantize_channel_function(
-        core_ime1.arch_info.value, typeid(float), typeid(int8_t), typeid(_spe_fp16_), { 8, 16, 8 }, 1, { 3, 3 },
-        { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT);
+    auto bad_in = get_spe_direct_conv2d_quantize_function_v2<ConstPackedPtr<float, Tile2D<8, 8>>,
+                                                             ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+                                                             PackedPtr<_spe_fp16_, Tile2D<1, 1>>>(
+        core_ime1.arch_info.value, 1, { 3, 3 }, { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT);
     EXPECT_EQ(bad_in, nullptr);
+    using A = ConstPackedPtr<int8_t, Tile2D<8, 8>>;
+    using B = ConstPackedPtr<int8_t, Tile2D<16, 8>>;
+    using C = PackedPtr<int8_t, Tile2D<1, 1>>;
+    for (int kw : { 1, 2, 4, 6, 8, 9, 10, 12, 13 }) {
+        EXPECT_FALSE((get_spe_direct_conv2d_quantize_function_v2<A, B, C>(
+            core_ime1.arch_info.value, 1, { 1, kw }, { 1, 1 }, { 1, 1 }, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT)))
+            << kw;
+    }
 
     // Direct template symbol link check for newly added IME1 DEQUANT specializations.
-    auto f32_m16n4 = &ime1::spe_direct_conv2d_quantize_channel<int8_t, int8_t, float, spe_kernel_block_m16n4k8, 1, 3, 3,
-                                                               1, 1, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
+    auto f32_m16n4 =
+        &ime1::spe_direct_conv2d_quantize_v2<ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+                                             ConstPackedPtr<int8_t, Tile2D<4, 8>>, PackedPtr<float, Tile2D<1, 1>>, 1, 3,
+                                             3, 1, 1, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
     auto f16_m16n8 =
-        &ime1::spe_direct_conv2d_quantize_channel<int8_t, int8_t, _spe_fp16_, spe_kernel_block_m16n8k8, 1, 3, 3, 1, 1,
-                                                  1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
-    auto f16_s2 = &ime1::spe_direct_conv2d_quantize_channel<int8_t, int8_t, _spe_fp16_, spe_kernel_block_m8n16k8, 1, 3,
-                                                            3, 2, 2, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
+        &ime1::spe_direct_conv2d_quantize_v2<ConstPackedPtr<int8_t, Tile2D<16, 8>>,
+                                             ConstPackedPtr<int8_t, Tile2D<8, 8>>, PackedPtr<_spe_fp16_, Tile2D<1, 1>>,
+                                             1, 3, 3, 1, 1, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
+    auto f16_s2 =
+        &ime1::spe_direct_conv2d_quantize_v2<ConstPackedPtr<int8_t, Tile2D<8, 8>>,
+                                             ConstPackedPtr<int8_t, Tile2D<16, 8>>, PackedPtr<_spe_fp16_, Tile2D<1, 1>>,
+                                             1, 3, 3, 2, 2, 1, 1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>;
     EXPECT_NE(f32_m16n4, nullptr);
     EXPECT_NE(f16_m16n8, nullptr);
     EXPECT_NE(f16_s2, nullptr);

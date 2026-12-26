@@ -7,6 +7,39 @@
 
 namespace mlir::speir::spekernel {
 
+// Private IME implementation signatures. Public entry points are typed views.
+#define OP_DECL_DIRECT_CONV2D                                                                                        \
+    template <typename feature_type, typename weight_type, typename out_type, typename kernel_block, size_t slide_h, \
+              size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w, size_t dilation_h,                 \
+              size_t dilation_w, size_t epilogue_type>                                                               \
+    [[gnu::visibility("hidden")]] void spe_direct_conv2d(                                                            \
+        void * feature, int64_t feature_offset, const std::array<int64_t, 4> & feature_stride, void * weight,        \
+        int64_t weight_offset, const std::array<int64_t, 4> & weight_stride, void * out, int64_t out_offset,         \
+        const std::array<int64_t, 3> & out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,            \
+        int64_t m_start, int64_t n_start, void * epilogue);
+
+#define OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL                                                                       \
+    template <typename feature_type, typename weight_type, typename out_type, typename kernel_block, size_t slide_h, \
+              size_t kernel_h, size_t kernel_w, size_t stride_h, size_t stride_w, size_t dilation_h,                 \
+              size_t dilation_w, size_t epilogue_type>                                                               \
+    [[gnu::visibility("hidden")]] void spe_direct_conv2d_quantize_channel(                                           \
+        void * feature, int64_t feature_offset, const std::array<int64_t, 4> & feature_stride, void * weight,        \
+        int64_t weight_offset, const std::array<int64_t, 4> & weight_stride, void * out, int64_t out_offset,         \
+        const std::array<int64_t, 3> & out_stride, int64_t b, int64_t h, int64_t m, int64_t n, int64_t k,            \
+        int64_t m_start, int64_t n_start, void * epilogue);
+
+namespace ime1 {
+OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
+}
+
+namespace ime2 {
+OP_DECL_DIRECT_CONV2D;
+OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL;
+}  // namespace ime2
+
+#undef OP_DECL_DIRECT_CONV2D
+#undef OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL
+
 template <typename T> inline T * byte_offset(T * base, int64_t offset) {
     using Byte = std::conditional_t<std::is_const_v<T>, const std::byte, std::byte>;
     return offset == 0 ? base : reinterpret_cast<T *>(reinterpret_cast<Byte *>(base) + offset);
@@ -40,6 +73,14 @@ template <> struct spe_quantized_block<4, 16, 8> {
 
 template <> struct spe_quantized_block<8, 8, 8> {
     using type = spe_kernel_block_m8n8k8;
+};
+
+template <> struct spe_quantized_block<16, 4, 8> {
+    using type = spe_kernel_block_m16n4k8;
+};
+
+template <> struct spe_quantized_block<8, 32, 16> {
+    using type = spe_kernel_block_m8n32k16;
 };
 
 template <> struct spe_quantized_block<8, 16, 8> {

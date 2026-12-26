@@ -980,33 +980,6 @@ using spe_direct_conv2d_function_def = std::function<void(void *                
                                                           int64_t                        n_start,
                                                           void *                         epilogue)>;
 
-#define GET_OP_DECL_DIRECT_CONV2D                                                                   \
-    spe_direct_conv2d_function_def get_spe_direct_conv2d_function(                                  \
-        const uint64_t march, const std::type_info & in_dtype, const std::type_info & weight_dtype, \
-        const std::type_info & out_dtype, std::array<int, 3> kernel_block, int slide_h,             \
-        std::array<int, 2> kernel_shape, std::array<int, 2> strides, std::array<int, 2> dilations,  \
-        size_t epilogue_type);
-
-// direct_conv2d_quantize_single TODO
-using spe_direct_conv2d_quantize_single_function_def = spe_direct_conv2d_function_def;
-
-#define GET_OP_DECL_DIRECT_CONV2D_QUANTIZE_SINGLE                                                   \
-    spe_direct_conv2d_quantize_single_function_def get_spe_direct_conv2d_quantize_single_function(  \
-        const uint64_t march, const std::type_info & in_dtype, const std::type_info & weight_dtype, \
-        const std::type_info & out_dtype, std::array<int, 3> kernel_block, int slide_h,             \
-        std::array<int, 2> kernel_shape, std::array<int, 2> strides, std::array<int, 2> dilations,  \
-        size_t epilogue_type);
-
-// direct_conv2d_quantize_channel
-using spe_direct_conv2d_quantize_channel_function_def = spe_direct_conv2d_function_def;
-
-#define GET_OP_DECL_DIRECT_CONV2D_QUANTIZE_CHANNEL                                                   \
-    spe_direct_conv2d_quantize_channel_function_def get_spe_direct_conv2d_quantize_channel_function( \
-        const uint64_t march, const std::type_info & in_dtype, const std::type_info & weight_dtype,  \
-        const std::type_info & out_dtype, std::array<int, 3> kernel_block, int slide_h,              \
-        std::array<int, 2> kernel_shape, std::array<int, 2> strides, std::array<int, 2> dilations,   \
-        size_t epilogue_type);
-
 //mmt4d
 using spe_mmt4d_function_def          = std::function<void(void *                         lhs,
                                                   int64_t                        lhs_offset,

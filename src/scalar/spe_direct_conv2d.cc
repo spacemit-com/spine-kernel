@@ -3,37 +3,19 @@
 
 #include "spe_kernel_helper.h"
 
+#include "spe_direct_conv2d_v2.h"
+
 namespace mlir::speir::spekernel::scalar {
 
-template <typename feature_type,
-          typename weight_type,
-          typename out_type,
-          typename kernel_block,
-          size_t slide_h,
-          size_t kernel_h,
-          size_t kernel_w,
-          size_t stride_h,
-          size_t stride_w,
-          size_t dilation_h,
-          size_t dilation_w,
-          size_t epilogue_type>
-void spe_direct_conv2d(                                   //
-    MEMREF_ARGDEF_STRIDEN_CXX(feature_type, feature, 4),  //
-    MEMREF_ARGDEF_STRIDEN_CXX(weight_type, weight, 4),    //
-    MEMREF_ARGDEF_STRIDEN_CXX(out_type, out, 3),          //
-    int64_t b,
-    int64_t h,                                            //
-    int64_t m,
-    int64_t n,
-    int64_t k,        //
-    int64_t m_start,
-    int64_t n_start,  // for epilogue
-    void *  epilogue  //
-) {
-    constexpr int64_t nb = kernel_block::nb;
-    constexpr int64_t mb = kernel_block::mb;
-    constexpr int64_t kb = kernel_block::kb;
-
+SPE_DIRECT_V2_TEMPLATE
+typename spe_direct_signature<A, B, C>::direct::type spe_direct_conv2d_v2(SPE_DIRECT_V2_ARGS) {
+    if (b <= 0 || h <= 0 || m <= 0 || n <= 0) {
+        return;
+    }
+    using feature_type   = typename A::raw_elem_t;
+    using weight_type    = typename B::raw_elem_t;
+    using out_type       = typename C::raw_elem_t;
+    constexpr int64_t mb = A::logical_tile_r, nb = B::logical_tile_r, kb = A::logical_tile_c;
     auto *  epilogue_params = reinterpret_cast<mlir::speir::spekernel::spe_epilogue_params_t<float> *>(epilogue);
     int64_t nci             = n_start / nb;
 
@@ -48,9 +30,9 @@ void spe_direct_conv2d(                                   //
     [[maybe_unused]] float max_f = epilogue_params->parameters.MinMaxClip.f_max_value;
 
     const int64_t kc      = (k + kb - 1) / kb;
-    auto *        lhs_ptr = reinterpret_cast<int8_t *>(feature) + feature_offset;
-    auto *        rhs_ptr = reinterpret_cast<int8_t *>(weight) + weight_offset;
-    auto *        out_ptr = reinterpret_cast<int8_t *>(out) + out_offset;
+    auto *        lhs_ptr = reinterpret_cast<const int8_t *>(feature.data());
+    auto *        rhs_ptr = reinterpret_cast<const int8_t *>(weight.data());
+    auto *        out_ptr = reinterpret_cast<int8_t *>(out.data());
 
     float   accumulator[mb * nb];
     int64_t valid_m, valid_n;
@@ -69,7 +51,7 @@ void spe_direct_conv2d(                                   //
                                                      temp_bias += bias_stride_0) {
                     valid_n         = std::min(n - ni, nb);
                     // rhs contiguous [kc, kh, kw, nb, kb]
-                    auto * rhs_data = reinterpret_cast<weight_type *>(rhs_ptr_n);
+                    auto * rhs_data = reinterpret_cast<const weight_type *>(rhs_ptr_n);
                     memset(accumulator, 0, sizeof(float) * mb * nb);
 
                     for (int64_t ki = 0; ki < kc; ki++) {
@@ -89,7 +71,7 @@ void spe_direct_conv2d(                                   //
                                                 lhs_m_index -= mb;
                                                 lhs_ptr_w_kernel += feature_stride[2];  // to next mc
                                             }
-                                            auto lhs_val = static_cast<float>((reinterpret_cast<feature_type *>(
+                                            auto lhs_val = static_cast<float>((reinterpret_cast<const feature_type *>(
                                                 lhs_ptr_w_kernel))[lhs_m_index * kb + ki_idx + ki * mb * kb]);
                                             accumulator[mi_idx * nb + ni_idx] += lhs_val * rhs_val;
                                         }
@@ -135,70 +117,15 @@ void spe_direct_conv2d(                                   //
     }
 }
 
-spe_direct_conv2d_function_def get_spe_direct_conv2d_function(const uint64_t         march,
-                                                              const std::type_info & in_dtype,
-                                                              const std::type_info & weight_dtype,
-                                                              const std::type_info & out_dtype,
-                                                              std::array<int, 3>     kernel_block,
-                                                              int                    slide_h,
-                                                              std::array<int, 2>     kernel_shape,
-                                                              std::array<int, 2>     strides,
-                                                              std::array<int, 2>     dilations,
-                                                              size_t                 epilogue_type) {
-    static const std::vector<
-        std::tuple<std::type_index, std::type_index, std::type_index, std::array<int, 3>, int, std::array<int, 2>,
-                   std::array<int, 2>, std::array<int, 2>, size_t, spe_direct_conv2d_function_def>>
-        func_table = {
-            {
-             { typeid(_spe_fp16_),
-                  typeid(_spe_fp16_),
-                  typeid(_spe_fp16_),
-                  { spe_kernel_block_m16n32k8::mb, spe_kernel_block_m16n32k8::nb, spe_kernel_block_m16n32k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
-                  spe_direct_conv2d<_spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, 1, 3, 3, 1, 1, 1, 1,
-                                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP> },
-             { typeid(_spe_fp16_),
-                  typeid(_spe_fp16_),
-                  typeid(_spe_fp16_),
-                  { spe_kernel_block_m16n32k8::mb, spe_kernel_block_m16n32k8::nb, spe_kernel_block_m16n32k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 1, 1 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP,
-                  spe_direct_conv2d<_spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, 1, 3, 3, 1, 1, 1, 1,
-                                    EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP> },
-
-             { typeid(_spe_fp16_),
-                  typeid(_spe_fp16_),
-                  typeid(_spe_fp16_),
-                  { spe_kernel_block_m16n32k8::mb, spe_kernel_block_m16n32k8::nb, spe_kernel_block_m16n32k8::kb },
-                  1,
-                  { 3, 3 },
-                  { 2, 2 },
-                  { 1, 1 },
-                  EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
-                  spe_direct_conv2d<_spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, 1, 3, 3, 2, 2, 1, 1,
-                                    EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP> },
-             }
-    };
-    for (const auto & [in_dtype_def, weight_dtype_def, out_dtype_def, kernel_block_def, slide_h_def, kernel_shape_def,
-                       strides_def, dilations_def, epilogue_type_def, func_def] : func_table) {
-        if (in_dtype_def == std::type_index(in_dtype_def) && weight_dtype_def == std::type_index(weight_dtype) &&
-            out_dtype_def == std::type_index(out_dtype) && kernel_block_def[0] == kernel_block[0] &&
-            kernel_block_def[1] == kernel_block[1] && kernel_block_def[2] == kernel_block[2] &&
-            slide_h_def == slide_h && kernel_shape_def[0] == kernel_shape[0] &&
-            kernel_shape_def[1] == kernel_shape[1] && strides_def[0] == strides[0] && strides_def[1] == strides[1] &&
-            dilations_def[0] == dilations[0] && dilations_def[1] == dilations[1] &&
-            epilogue_type_def == epilogue_type) {
-            return func_def;
-        }
-    }
-    return nullptr;
+spe_direct_conv2d_function_def get_spe_direct_conv2d_function_v2(uint64_t                   march,
+                                                                 std::type_index            operands,
+                                                                 int                        slide_h,
+                                                                 const std::array<int, 2> & kernel_shape,
+                                                                 const std::array<int, 2> & strides,
+                                                                 const std::array<int, 2> & dilations,
+                                                                 size_t                     epilogue) {
+    (void) march;
+    static const detail::DirectEntry entries[] = { SPE_DIRECT_HALF_SHAPES };
+    return detail::select_direct(entries, operands, slide_h, kernel_shape, strides, dilations, epilogue);
 }
-
 }  // namespace mlir::speir::spekernel::scalar

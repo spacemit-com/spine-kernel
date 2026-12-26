@@ -3,6 +3,8 @@
 
 #include "spe_direct_conv2d_f16f16_inner_kernel.h"
 
+#include "spe_direct_conv2d_v2.h"
+
 namespace mlir::speir::spekernel::ime2 {
 
 template <>
@@ -278,72 +280,27 @@ void spe_direct_conv2d<_spe_fp16_,
     }
 }
 
-spe_direct_conv2d_function_def get_spe_direct_conv2d_function(const uint64_t         march,
-                                                              const std::type_info & in_dtype,
-                                                              const std::type_info & weight_dtype,
-                                                              const std::type_info & out_dtype,
-                                                              std::array<int, 3>     kernel_block,
-                                                              int                    slide_h,
-                                                              std::array<int, 2>     kernel_shape,
-                                                              std::array<int, 2>     strides,
-                                                              std::array<int, 2>     dilations,
-                                                              size_t                 epilogue_type) {
-    SpineArchInfoDef arch_info;
-    arch_info.value = march;
-    if (arch_info.fields.core_ext_info.fields.ime & SPE_ARCH_IME2) {
-        static const std::vector<
-            std::tuple<std::type_index, std::type_index, std::type_index, std::array<int, 3>, int, std::array<int, 2>,
-                       std::array<int, 2>, std::array<int, 2>, size_t, spe_direct_conv2d_function_def>>
-            func_table = {
-                {
-                 { typeid(_spe_fp16_),
-                      typeid(_spe_fp16_),
-                      typeid(_spe_fp16_),
-                      { spe_kernel_block_m16n32k8::mb, spe_kernel_block_m16n32k8::nb, spe_kernel_block_m16n32k8::kb },
-                      1,
-                      { 3, 3 },
-                      { 1, 1 },
-                      { 1, 1 },
-                      EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
-                      spe_direct_conv2d<_spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, 1, 3, 3, 1, 1, 1,
-                                        1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP> },
-                 { typeid(_spe_fp16_),
-                      typeid(_spe_fp16_),
-                      typeid(_spe_fp16_),
-                      { spe_kernel_block_m16n32k8::mb, spe_kernel_block_m16n32k8::nb, spe_kernel_block_m16n32k8::kb },
-                      1,
-                      { 3, 3 },
-                      { 1, 1 },
-                      { 1, 1 },
-                      EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP,
-                      spe_direct_conv2d<_spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, 1, 3, 3, 1, 1, 1,
-                                        1, EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP> },
-                 { typeid(_spe_fp16_),
-                      typeid(_spe_fp16_),
-                      typeid(_spe_fp16_),
-                      { spe_kernel_block_m16n32k8::mb, spe_kernel_block_m16n32k8::nb, spe_kernel_block_m16n32k8::kb },
-                      1,
-                      { 3, 3 },
-                      { 2, 2 },
-                      { 1, 1 },
-                      EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP,
-                      spe_direct_conv2d<_spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, 1, 3, 3, 2, 2, 1,
-                                        1, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP> },
-                 }
-        };
-        for (const auto & [in_dtype_def, weight_dtype_def, out_dtype_def, kernel_block_def, slide_h_def,
-                           kernel_shape_def, strides_def, dilations_def, epilogue_type_def, func_def] : func_table) {
-            if (in_dtype_def == std::type_index(in_dtype) && weight_dtype_def == std::type_index(weight_dtype) &&
-                out_dtype_def == std::type_index(out_dtype) && kernel_block_def[0] == kernel_block[0] &&
-                kernel_block_def[1] == kernel_block[1] && kernel_block_def[2] == kernel_block[2] &&
-                slide_h_def == slide_h && kernel_shape_def[0] == kernel_shape[0] &&
-                kernel_shape_def[1] == kernel_shape[1] && strides_def[0] == strides[0] &&
-                strides_def[1] == strides[1] && dilations_def[0] == dilations[0] && dilations_def[1] == dilations[1] &&
-                epilogue_type_def == epilogue_type) {
-                return func_def;
-            }
-        }
+SPE_DIRECT_V2_TEMPLATE
+typename spe_direct_signature<A, B, C>::direct::type spe_direct_conv2d_v2(SPE_DIRECT_V2_ARGS) {
+    spe_direct_conv2d<_spe_fp16_, _spe_fp16_, _spe_fp16_, spe_kernel_block_m16n32k8, slide_h, kernel_h, kernel_w,
+                      stride_h, stride_w, dilation_h, dilation_w, epilogue_type>(
+        const_cast<_spe_fp16_ *>(feature.data()), 0, feature_stride, const_cast<_spe_fp16_ *>(weight.data()), 0,
+        weight_stride, out.data(), 0, out_stride, b, h, m, n, k, m_start, n_start, epilogue);
+}
+
+spe_direct_conv2d_function_def get_spe_direct_conv2d_function_v2(uint64_t                   march,
+                                                                 std::type_index            operands,
+                                                                 int                        slide_h,
+                                                                 const std::array<int, 2> & kernel_shape,
+                                                                 const std::array<int, 2> & strides,
+                                                                 const std::array<int, 2> & dilations,
+                                                                 size_t                     epilogue) {
+    SpineArchInfoDef info{};
+    info.value = march;
+    if (!(info.fields.core_ext_info.fields.ime & SPE_ARCH_IME2)) {
+        return nullptr;
     }
-    return nullptr;
+    static const detail::DirectEntry entries[] = { SPE_DIRECT_HALF_SHAPES };
+    return detail::select_direct(entries, operands, slide_h, kernel_shape, strides, dilations, epilogue);
 }
 }  // namespace mlir::speir::spekernel::ime2

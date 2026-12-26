@@ -9,6 +9,17 @@
 
 namespace mlir::speir::spekernel {
 
+template <class A, class B, class C> using spe_direct_conv2d_v2_function_def = void(SPE_DIRECT_V2_ARGS);
+
+#define GET_OP_DECL_DIRECT_CONV2D_V2                                                                    \
+    spe_direct_conv2d_function_def get_spe_direct_conv2d_function_v2(                                   \
+        uint64_t march, std::type_index operands, int slide_h, const std::array<int, 2> & kernel_shape, \
+        const std::array<int, 2> & strides, const std::array<int, 2> & dilations, size_t epilogue);
+#define GET_OP_DECL_DIRECT_CONV2D_QUANTIZE_V2                                                           \
+    spe_direct_conv2d_function_def get_spe_direct_conv2d_quantize_function_v2(                          \
+        uint64_t march, std::type_index operands, int slide_h, const std::array<int, 2> & kernel_shape, \
+        const std::array<int, 2> & strides, const std::array<int, 2> & dilations, size_t epilogue);
+
 template <typename lhs_type, typename rhs_type, typename out_type>
 using spe_mmt4d_v2_function_def = void(lhs_type lhs,
                                        STATIC_RANGE_ARGS(lhs_stride, 2),

@@ -89,17 +89,23 @@ void RunIme2DirectConv2d1xnCase(int64_t b,
     core_scalar.arch_info.fields.core_ext_info.fields.rvv = 0;
     core_scalar.arch_info.fields.core_ext_info.fields.ime = 0;
 
-    const std::array<int, 3> block{ mb, nb, kb };
-    auto                     self_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-        core_ime2.arch_info.value, typeid(int8_t), typeid(int8_t), typeid(OutT), block, 1, { 1, static_cast<int>(kw) },
-        { 1, 1 }, { 1, 1 }, EpilogueType);
-    auto ref_func = mlir::speir::spekernel::get_spe_direct_conv2d_quantize_channel_function(
-        core_scalar.arch_info.value, typeid(int8_t), typeid(int8_t), typeid(OutT), block, 1,
-        { 1, static_cast<int>(kw) }, { 1, 1 }, { 1, 1 }, EpilogueType);
+    using Feature  = ConstPackedPtr<int8_t, Tile2D<mb, kb>>;
+    using Weight   = ConstPackedPtr<int8_t, Tile2D<nb, kb>>;
+    using Output   = PackedPtr<OutT, Tile2D<1, 1>>;
+    auto self_func = get_spe_direct_conv2d_quantize_function_v2<Feature, Weight, Output>(
+        core_ime2.arch_info.value, 1, { 1, static_cast<int>(kw) }, { 1, 1 }, { 1, 1 }, EpilogueType);
+    auto ref_func = get_spe_direct_conv2d_quantize_function_v2<Feature, Weight, Output>(
+        core_scalar.arch_info.value, 1, { 1, static_cast<int>(kw) }, { 1, 1 }, { 1, 1 }, EpilogueType);
 
     ASSERT_TRUE(self_func != nullptr) << "kw=" << kw;
     ASSERT_TRUE(ref_func != nullptr) << "kw=" << kw;
 
+    using Entry = void (*)(MEMREF_ARGDEF_STRIDEN_CXX(int8_t, feature, 4), MEMREF_ARGDEF_STRIDEN_CXX(int8_t, weight, 4),
+                           MEMREF_ARGDEF_STRIDEN_CXX(int8_t, out, 3), int64_t, int64_t, int64_t, int64_t, int64_t,
+                           int64_t, int64_t, void *);
+    ASSERT_NE(self_func.template target<Entry>(), nullptr);
+    ASSERT_NE(ref_func.template target<Entry>(), nullptr);
+    EXPECT_NE(*self_func.template target<Entry>(), *ref_func.template target<Entry>());
     ref_func(feature.data(), 0, feature_stride, weight.data(), 0, weight_stride, out_ref.data(), 0, out_stride, b, h, m,
              n, k, 0, 0, &epilogue);
     self_func(feature.data(), 0, feature_stride, weight.data(), 0, weight_stride, out.data(), 0, out_stride, b, h, m, n,
@@ -110,9 +116,8 @@ void RunIme2DirectConv2d1xnCase(int64_t b,
 
 }  // namespace
 
-TEST(Ime2DirectConv2d1xn, ArbitraryKwDequantAndRequantParity) {
-    // Cover all four phase remainders (0, 1, 2, 3) and wrap-around past mb=16.
-    const std::vector<int64_t> kws = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 };
+TEST(Ime2DirectConv2d1xn, FixedKwDequantAndRequantParity) {
+    const std::vector<int64_t> kws = { 3, 5, 7, 11 };
     for (int64_t kw : kws) {
         SCOPED_TRACE(::testing::Message() << "kw=" << kw);
         RunIme2DirectConv2d1xnCase<float, EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT>(1, 1, 17, 33, 24, kw, true, true,
@@ -130,6 +135,29 @@ TEST(Ime2DirectConv2d1xn, ArbitraryKwDequantAndRequantParity) {
     }
 }
 
+TEST(Ime2DirectConv2d1xn, RejectsUnregisteredWidthsAndLayouts) {
+    SpineCoreInfo core{};
+    core.arch_info.fields.vector_info              = __riscv_vlenb();
+    core.arch_info.fields.core_ext_info.fields.ime = SPE_ARCH_IME2;
+    using A                                        = ConstPackedPtr<int8_t, Tile2D<16, 16>>;
+    using B                                        = ConstPackedPtr<int8_t, Tile2D<32, 16>>;
+    using C                                        = PackedPtr<float, Tile2D<1, 1>>;
+    constexpr auto epi                             = EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT;
+    for (const auto arch : std::array<uint64_t, 2>{ 0, core.arch_info.value }) {
+        for (int kw : { 1, 2, 4, 6, 8, 9, 10, 12, 13, 19, 33 }) {
+            EXPECT_FALSE(
+                (get_spe_direct_conv2d_quantize_function_v2<A, B, C>(arch, 1, { 1, kw }, { 1, 1 }, { 1, 1 }, epi)))
+                << kw;
+        }
+        EXPECT_FALSE((get_spe_direct_conv2d_quantize_function_v2<A, ConstPackedPtr<int8_t, Tile2D_T<32, 16>>, C>(
+            arch, 1, { 1, 3 }, { 1, 1 }, { 1, 1 }, epi)));
+        EXPECT_FALSE((get_spe_direct_conv2d_quantize_function_v2<A, ConstPackedPtr<int8_t, Tile2D<32, 8>>, C>(
+            arch, 1, { 1, 3 }, { 1, 1 }, { 1, 1 }, epi)));
+        EXPECT_FALSE((get_spe_direct_conv2d_quantize_function_v2<A, B, PackedPtr<float, Tile2D<16, 32>>>(
+            arch, 1, { 1, 3 }, { 1, 1 }, { 1, 1 }, epi)));
+    }
+}
+
 TEST(Ime2DirectConv2d1xn, MultiBatchMultiHeightAndEdgeTails) {
     struct Shape {
         int64_t b, h, m, n, k, kw, out_stride_factor;
@@ -140,7 +168,7 @@ TEST(Ime2DirectConv2d1xn, MultiBatchMultiHeightAndEdgeTails) {
         { 1, 1, 1,  32, 16, 11, 1 },
         { 1, 1, 15, 31, 15, 7,  1 },
         { 1, 1, 16, 32, 16, 5,  1 },
-        { 1, 1, 33, 64, 48, 13, 2 },
+        { 1, 1, 33, 64, 48, 11, 2 },
         { 2, 3, 19, 40, 32, 7,  1 },
         { 2, 1, 48, 64, 64, 11, 5 },
     };

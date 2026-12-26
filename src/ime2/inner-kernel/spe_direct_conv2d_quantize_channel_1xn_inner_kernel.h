@@ -35,21 +35,11 @@ static_assert(offsetof(SpeDirectConv1xnArgs, min_i) == 56);
 static_assert(offsetof(SpeDirectConv1xnArgs, max_i) == 60);
 static_assert(offsetof(SpeDirectConv1xnArgs, zero_point) == 64);
 
-// Generalized IME2 1xKW (stride=1, dilation=1, m16n32k16) sliding-window kernel.
-//
-// Processes arbitrary kernel_w >= 2 by walking 4-tap groups along the packed
-// [MC, KC, MB=16, KB=16] activation tiles using smt.vmadot{,1,2,3}.
-// Key microarchitectural invariants:
-//   - vsetvli (e8, m1) and the 64-byte slide constant (t3) are hoisted outside
-//     K_LOOP so the entire inner reduction executes with zero vsetvli stalls.
-//   - Phase 0 loads tile(t)[0..15] and tile(t+1)[0..7] into (v0, v1/v2, v3).
-//     Phases 1, 2, and 3 reuse the exact same 64B register-to-register shift
-//     (v0 <- [v0.hi, v1.lo], v1/v2 <- [v1.hi, v3.lo]), loading only one new
-//     128B vector into v3 in Phases 1/2 (guarded by kw_rem > 1) and zero loads
-//     in Phase 3 (vslidedown.vx v3, v3, 64). No tile boundary is ever read OOB.
-//   - Weight loads (v8/v9 of tap s+1) are software-pipelined inside tap s's
-//     smt.vmadot sequence for full 4-tap groups as well as 2-tap and 3-tap tails.
-template <typename OutType>
+// Fixed 1x3/5/7/11, stride one. The assembler emits 3, 4+1, 4+3 or 4+4+3
+// taps per KC with no width loop or runtime tail dispatch. Each additional
+// group advances the activation window by 4 rows (64 bytes). The next MC
+// tile is enough for all lookahead, including the third group of 1x11.
+template <typename OutType, size_t KW>
 inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     const void *    a_ptr,
     const void *    w_ptr,
@@ -57,7 +47,6 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     size_t          m_remain,
     size_t          n_remain,
     size_t          kc,
-    int64_t         kw,
     int64_t         a_tile_stride,
     int64_t         c_stride,
     const float *   scale_ptr,
@@ -68,6 +57,7 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     int32_t         min_i,
     int32_t         max_i,
     int32_t         zero_point) {
+    static_assert(KW == 3 || KW == 5 || KW == 7 || KW == 11);
     const int8_t *               a_base = reinterpret_cast<const int8_t *>(a_ptr);
     const int8_t *               b      = reinterpret_cast<const int8_t *>(w_ptr);
     SpeDirectConv1xnArgs         args{ c_ptr,    c_stride, scale_ptr, bias_ptr, col_sum_ptr,
@@ -99,6 +89,19 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
        "addi       %[b], %[b], 128              \n\t" OP "        v20, v0, v10, i8             \n\t" OP \
        "        v28, v2, v10, i8             \n\t" OP "        v22, v0, v11, i8             \n\t" OP    \
        "        v30, v2, v11, i8             \n\t"
+
+#define SPE_1XN_SHIFT                                \
+    "vslidedown.vx v0, v0, t3                  \n\t" \
+    "vslideup.vx   v0, v1, t3                  \n\t" \
+    "vslidedown.vx v1, v1, t3                  \n\t" \
+    "vslideup.vx   v1, v3, t3                  \n\t" \
+    "vmv.v.v       v2, v1                      \n\t"
+
+#define SPE_1XN_FOUR                    \
+    SPE_1XN_DOT_PREFETCH("smt.vmadot")  \
+    SPE_1XN_DOT_PREFETCH("smt.vmadot1") \
+    SPE_1XN_DOT_PREFETCH("smt.vmadot2") \
+    SPE_1XN_DOT_PREFETCH("smt.vmadot3")
 
 #define SPE_1XN_COMMON_BODY \
     "ld         t1, 32(%[ctx])                 \n\t" /* col_sum */              \
@@ -143,83 +146,37 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
     "li         t3, 64                         \n\t"                            \
                                                                                 \
     "K_LOOP%=:                                 \n\t"                            \
-    "mv         t4, %[a_base]                  \n\t" /* tile_ptr = tile(0) */   \
-    "mv         t5, %[kw]                      \n\t" /* kw_rem */               \
-    "li         t6, 0                          \n\t" /* phase = 0 */            \
-                                                                                \
-    "PHASE0%=:                                 \n\t"                            \
-    "add        t2, t4, %[a_ts]                \n\t" /* t2 = tile(t+1) */       \
-    "vle8.v     v0, (t4)                       \n\t"                            \
-    "addi       t1, t4, 128                    \n\t"                            \
+    "add        t2, %[a_base], %[a_ts]         \n\t"                            \
+    "vle8.v     v0, (%[a_base])                \n\t"                            \
+    "addi       t1, %[a_base], 128             \n\t"                            \
     "vle8.v     v1, (t1)                       \n\t"                            \
     "vle8.v     v8, (%[b])                     \n\t"                            \
     "addi       %[b], %[b], 128                \n\t"                            \
     "vle8.v     v9, (%[b])                     \n\t"                            \
     "addi       %[b], %[b], 128                \n\t"                            \
     "vmv.v.v    v2, v1                         \n\t"                            \
-    "li         t0, 1                          \n\t"                            \
-    "ble        t5, t0, TAP1_ONLY%=            \n\t"                            \
     "vle8.v     v3, (t2)                       \n\t"                            \
-    "addi       t2, t2, 64                     \n\t"                            \
-    "j          DISPATCH_TAPS%=                \n\t"                            \
-                                                                                \
-    "NEXT_PHASE%=:                             \n\t"                            \
-    "vslidedown.vx v0, v0, t3                  \n\t"                            \
-    "vslideup.vx   v0, v1, t3                  \n\t"                            \
-    "vslidedown.vx v1, v1, t3                  \n\t"                            \
-    "vslideup.vx   v1, v3, t3                  \n\t"                            \
-    "vle8.v        v8, (%[b])                  \n\t"                            \
-    "addi          %[b], %[b], 128             \n\t"                            \
-    "vle8.v        v9, (%[b])                  \n\t"                            \
-    "addi          %[b], %[b], 128             \n\t"                            \
-    "vmv.v.v       v2, v1                      \n\t"                            \
-    "li            t0, 3                       \n\t"                            \
-    "beq           t6, t0, PHASE3_V3%=         \n\t"                            \
-    "li            t0, 1                       \n\t"                            \
-    "ble           t5, t0, TAP1_ONLY%=         \n\t"                            \
-    "vle8.v        v3, (t2)                    \n\t"                            \
-    "addi          t2, t2, 64                  \n\t"                            \
-    "j             DISPATCH_TAPS%=             \n\t"                            \
-                                                                                \
-    "PHASE3_V3%=:                              \n\t"                            \
-    "add           t4, t4, %[a_ts]             \n\t"                            \
-    "li            t0, 1                       \n\t"                            \
-    "ble           t5, t0, TAP1_ONLY%=         \n\t"                            \
-    "vslidedown.vx v3, v3, t3                  \n\t"                            \
-                                                                                \
-    "DISPATCH_TAPS%=:                          \n\t"                            \
-    "li         t0, 4                          \n\t"                            \
-    "blt        t5, t0, TAIL_2_OR_3%=          \n\t"                            \
-    /* Full 4-tap pipelined block */                                            \
+    ".if        %c[kw] > 3                     \n\t"                            \
+    SPE_1XN_FOUR                                                                \
+    SPE_1XN_SHIFT                                                               \
+    ".endif                                    \n\t"                            \
+    ".if        %c[kw] == 5                    \n\t"                            \
+    SPE_1XN_DOT_FINAL("smt.vmadot")                                             \
+    ".else                                     \n\t"                            \
+    ".if        %c[kw] >= 7                    \n\t"                            \
+    "addi       t1, t2, 64                     \n\t"                            \
+    "vle8.v     v3, (t1)                       \n\t"                            \
+    ".endif                                    \n\t"                            \
+    ".if        %c[kw] == 11                   \n\t"                            \
+    SPE_1XN_FOUR                                                                \
+    SPE_1XN_SHIFT                                                               \
+    "addi       t1, t2, 128                    \n\t"                            \
+    "vle8.v     v3, (t1)                       \n\t"                            \
+    ".endif                                    \n\t"                            \
     SPE_1XN_DOT_PREFETCH("smt.vmadot")                                          \
-    SPE_1XN_DOT_PREFETCH("smt.vmadot1")                                         \
-    SPE_1XN_DOT_PREFETCH("smt.vmadot2")                                         \
-    SPE_1XN_DOT_FINAL("smt.vmadot3")                                            \
-    "addi       t5, t5, -4                     \n\t"                            \
-    "blez       t5, KW_DONE%=                  \n\t"                            \
-    "addi       t6, t6, 1                      \n\t"                            \
-    "andi       t6, t6, 3                      \n\t"                            \
-    "bnez       t6, NEXT_PHASE%=               \n\t"                            \
-    "j          PHASE0%=                       \n\t"                            \
-                                                                                \
-    "TAIL_2_OR_3%=:                            \n\t"                            \
-    /* t5 == 2 or t5 == 3 */                                                    \
-    SPE_1XN_DOT_PREFETCH("smt.vmadot")                                          \
-    "li         t0, 2                          \n\t"                            \
-    "beq        t5, t0, TAP1_LAST%=            \n\t"                            \
-    /* t5 == 3 */                                                               \
     SPE_1XN_DOT_PREFETCH("smt.vmadot1")                                         \
     SPE_1XN_DOT_FINAL("smt.vmadot2")                                            \
-    "j          KW_DONE%=                      \n\t"                            \
-                                                                                \
-    "TAP1_LAST%=:                              \n\t"                            \
-    SPE_1XN_DOT_FINAL("smt.vmadot1")                                            \
-    "j          KW_DONE%=                      \n\t"                            \
-                                                                                \
-    "TAP1_ONLY%=:                              \n\t"                            \
-    SPE_1XN_DOT_FINAL("smt.vmadot")                                             \
-                                                                                \
-    "KW_DONE%=:                                \n\t"                            \
+    ".endif                                    \n\t"                            \
     "addi       %[a_base], %[a_base], 256      \n\t"                            \
     "addi       %[kc], %[kc], -1               \n\t"                            \
     "bnez       %[kc], K_LOOP%=                \n\t"                            \
@@ -390,7 +347,7 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
             "beqz       t4, STORE_DONE%=               \n\t"
             "vsetvli    t0, t4, e32, m1, tu, mu        \n\t" SPE_1XN_STORE_ROWS("vse32.v")
             : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
-            : [kw] "r"(kw), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx), [min_f] "f"(min_f), [max_f] "f"(max_f)
+            : [kw] "i"(KW), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx), [min_f] "f"(min_f), [max_f] "f"(max_f)
             : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
               "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
               "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
@@ -425,7 +382,7 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
             "beqz         t4, STORE_DONE%=               \n\t"
             "vsetvli      t0, t4, e16, mf2, tu, mu       \n\t" SPE_1XN_STORE_ROWS("vse16.v")
             : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
-            : [kw] "r"(kw), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx), [min_f] "f"(min_f), [max_f] "f"(max_f)
+            : [kw] "i"(KW), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx), [min_f] "f"(min_f), [max_f] "f"(max_f)
             : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
               "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
               "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
@@ -483,7 +440,7 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
                          "beqz       t4, STORE_DONE%=               \n\t"
                          "vsetvli    t0, t4, e8, mf4, tu, mu        \n\t" SPE_1XN_STORE_ROWS("vse8.v")
                          : [a_base] "+&r"(a_base), [b] "+&r"(b), [kc] "+&r"(kc)
-                         : [kw] "r"(kw), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx)
+                         : [kw] "i"(KW), [a_ts] "r"(a_tile_stride), [ctx] "r"(ctx)
                          : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "v0", "v1", "v2", "v3", "v4", "v5",
                            "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19",
                            "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
@@ -491,6 +448,8 @@ inline void spe_direct_conv2d_quantize_channel_m16n32k16_1xn_kernel(  //
 
 #undef SPE_1XN_STORE_ROWS
 #undef SPE_1XN_COMMON_BODY
+#undef SPE_1XN_FOUR
+#undef SPE_1XN_SHIFT
 #undef SPE_1XN_DOT_FINAL
 #undef SPE_1XN_DOT_PREFETCH
 }
