@@ -49,6 +49,69 @@ SPINE_FORCE_INLINE void mmt4d_hp_dequant(const void * lhs,
     // clang-format on
 }
 
+// Eight rows remain in v0,v2,...,v14 after clipping. Use v16:v17 for
+// the widened HP result and v18:v19 for one residual row. Load before
+// storing to support exact aliasing, limiting both accesses to mr and nr.
+template <bool HP, typename Out, typename Bound>
+SPINE_FORCE_INLINE void mmt4d_dequant_add(const void * lhs,
+                                          const void * rhs,
+                                          const void * cols,
+                                          const void * rows,
+                                          const void * scale,
+                                          const void * bias,
+                                          const Out *  residual,
+                                          Out *        out,
+                                          int64_t      kc,
+                                          int64_t      mr,
+                                          int64_t      nr,
+                                          int64_t      rs,
+                                          int64_t      os,
+                                          Bound        lo,
+                                          Bound        hi) {
+    // clang-format off
+#define SPE_IME1_DQ_ADD(COMPUTE, CONVERT, REG, LOAD, STORE) \
+    __asm__ volatile( \
+        COMPUTE \
+        ".irp row, v0,v2,v4,v6,v8,v10,v12,v14\n\t" \
+        CONVERT \
+        LOAD " v18, (%[res])\n\t" \
+        "vfadd.vv v18, " REG ", v18\n\t" \
+        STORE " v18, (%[out])\n\t" \
+        "addi %[mr], %[mr], -1\n\t" \
+        "beqz %[mr], 9f\n\t" \
+        "add %[res], %[res], %[rs]\n\t" \
+        "add %[out], %[out], %[os]\n\t" \
+        ".endr\n\t9:\n\t" \
+        : [res] "+&r"(residual), [out] "+&r"(out), [mr] "+&r"(mr) \
+        : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [nb] "r"(nr), [scale] "r"(scale), [bias] "r"(bias), \
+          [colsum] "r"(cols), [row_sum] "r"(rows), [fmin] "f"(lo), [fmax] "f"(hi), [rs] "r"(rs), [os] "r"(os) \
+        : "memory", "cc", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", \
+          "v0","v1","v2","v3","v4","v5","v6","v7","v8","v9","v10","v11","v12","v13","v14","v15", \
+          "v16","v17","v18","v19","v20","v21","v22","v23","v24","v25","v26","v27","v28","v29","v30","v31")
+#define SPE_IME1_DQ \
+    MMT4D_QUANTIZE_M8N16K8_PREPROCESS MMT4D_QUANTIZE_M8N16K8_COMPUTE_S8 MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32
+#define SPE_IME1_HP_DQ \
+    MMT4D_QUANTIZE_M8N16K8_PREPROCESS_NOCOLSUM MMT4D_QUANTIZE_M8N16K8_COMPUTE_S8 MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_HP_CLIP
+    if constexpr (HP && std::is_same_v<Out, float>) {
+        SPE_IME1_DQ_ADD(SPE_IME1_HP_DQ,
+                        "vsetvli t0, %[nb], e16, m1, ta, ma\n\t"
+                        "vfwcvt.f.f.v v16, \\row\n\t"
+                        "vsetvli t0, %[nb], e32, m2, ta, ma\n\t",
+                        "v16", "vle32.v", "vse32.v");
+    } else if constexpr (HP) {
+        SPE_IME1_DQ_ADD(SPE_IME1_HP_DQ "vsetvli t0, %[nb], e16, m1, ta, ma\n\t",
+                        "", "\\row", "vle16.v", "vse16.v");
+    } else if constexpr (std::is_same_v<Out, float>) {
+        SPE_IME1_DQ_ADD(SPE_IME1_DQ, "", "\\row", "vle32.v", "vse32.v");
+    } else {
+        SPE_IME1_DQ_ADD(SPE_IME1_DQ MMT4D_QUANTIZE_M8N16K8_NARROW_F16, "", "\\row", "vle16.v", "vse16.v");
+    }
+#undef SPE_IME1_HP_DQ
+#undef SPE_IME1_DQ
+#undef SPE_IME1_DQ_ADD
+    // clang-format on
+}
+
 static inline void _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip(void *  lhs,
                                                                                  void *  rhs,
                                                                                  void *  out,

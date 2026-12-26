@@ -31,7 +31,7 @@
 
 #### spe_mmt4d_add_quantize_v2
 
-使用 `get_spe_mmt4d_add_quantize_function_v2<Lhs, Rhs, Out>(march, flags)` 查询，对应上述布局和标志。额外输入 `out_rhs` 与输出同类型，具有独立的字节偏移和行距。先将裁剪结果转换为输出类型，再与残差相加。无需提供残差量化参数或输出零点。允许残差与输出完全同址同布局，其他情况下两者不得重叠。IME2 按有效行从寄存器直接加残差并写回。Scalar 和 IME1 复用反量化计算，使用一个局部输出分块，最大分别为 4096 和 512 字节。测试见 [DEQUANT v2](../../tests/include/mmt4d_dequant_v2_test.h)。
+使用 `get_spe_mmt4d_add_quantize_function_v2<Lhs, Rhs, Out>(march, flags)` 查询，对应上述布局和标志。额外输入 `out_rhs` 与输出同类型，具有独立的字节偏移和行距。先将裁剪结果转换为输出类型，再与残差相加。无需提供残差量化参数或输出零点。允许残差与输出完全同址同布局，其他情况下两者不得重叠。IME1 和 IME2 按有效行在寄存器内加残差并写回。Scalar 在点积循环中逐元素加残差。三种实现均无需额外的输出分块缓冲区。测试见 [DEQUANT v2](../../tests/include/mmt4d_dequant_v2_test.h)。
 
 > IME2 的 32×32×16 int8 输入输出在 HP 重量化及 HP 残差重量化下对 K 块顺序敏感。精确点积为零时，K3 实测普通路径输出 7（参考 1），带残差输出 10（参考 4）。此结论仅适用于下表对应的两个键。见[精度复核](INDEX.md#项目回归)。
 
