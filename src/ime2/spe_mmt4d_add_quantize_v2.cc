@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 SpacemiT. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-#include "spe_mmt4d_dequant_v2.h"
+#include "spe_kernel_helper.h"
 #include "spe_mmt4d_quantize_x8x8_hp_inner_kernel.h"
 #include "spe_mmt4d_quantize_x8x8_inner_kernel.h"
 
@@ -30,9 +30,39 @@ auto spe_mmt4d_add_quantize_v2(lhs_type lhs,
     static_assert(is_dense_tile<out_type>, "quantized MMT4D add uses dense output");
     if constexpr (epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_DEQUANT ||
                   epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT) {
-        detail::dequant_add<ime2::spe_mmt4d_quantize_v2<lhs_type, rhs_type, out_type, epilogue_type>>(
-            lhs, lhs_stride, rhs, rhs_stride, out_rhs, out_rhs_stride, out, out_stride, m, n, k, epilogue_m_offset,
-            epilogue_n_offset, epilogue);
+        constexpr bool hp = epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_DEQUANT;
+        static_assert(mb == (hp ? 32 : 16) && nb == 32 && kb == 16);
+        if (m <= 0 || n <= 0) {
+            return;
+        }
+        const int64_t kc = (k + kb - 1) / kb;
+        const auto &  p  = static_cast<const spe_epilogue_params_t<float> *>(epilogue)->parameters;
+        for (int64_t ni = 0; ni < n; ni += nb) {
+            const auto   nc    = (epilogue_n_offset + ni) / nb;
+            const auto   nr    = std::min(n - ni, nb);
+            const auto * b     = byte_offset(rhs.data(), ni / nb * rhs_stride[0]);
+            const auto * scale = byte_offset(p.ReQuantAndDeQuant.scale, nc * p.ReQuantAndDeQuant.scale_stride_0);
+            const auto * bias  = p.AddBias.bias ? byte_offset(p.AddBias.bias, nc * p.AddBias.bias_stride_0) : nullptr;
+            for (int64_t mi = 0; mi < m; mi += mb) {
+                const auto   mr = std::min(m - mi, mb);
+                const auto * a  = byte_offset(lhs.data(), mi / mb * lhs_stride[0]);
+                const auto * r  = byte_offset(out_rhs.data() + ni, mi / mb * out_rhs_stride[0]);
+                auto *       c  = byte_offset(out.data() + ni, mi / mb * out_stride[0]);
+                if constexpr (hp) {
+                    mmt4d_hp_dequant<true>(a, b, bias, scale, c, out_stride[1], kc, mr, nr,
+                                           static_cast<_spe_fp16_>(p.MinMaxClip.f_min_value),
+                                           static_cast<_spe_fp16_>(p.MinMaxClip.f_max_value), r, out_rhs_stride[1]);
+                } else {
+                    const auto * cols = byte_offset(p.MMT4D.cols_sum, nc * p.MMT4D.cols_sum_stride_0);
+                    const auto * rows =
+                        p.MMT4D.rows_sum ?
+                            byte_offset(p.MMT4D.rows_sum, (epilogue_m_offset + mi) / mb * p.MMT4D.rows_sum_stride_0) :
+                            nullptr;
+                    mmt4d_dequant_add(a, b, cols, bias, rows, scale, r, out_rhs_stride[1], c, out_stride[1], kc, mr, nr,
+                                      p.MinMaxClip.f_min_value, p.MinMaxClip.f_max_value);
+                }
+            }
+        }
     } else {
         static_assert(epilogue_type == EPILOGUE_TYPE_ADD_BIAS_MINMAXCLIP_REQUANT ||
                           epilogue_type == EPILOGUE_TYPE_HP_ADD_BIAS_MINMAXCLIP_REQUANT,
