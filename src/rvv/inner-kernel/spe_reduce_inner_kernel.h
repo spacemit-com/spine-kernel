@@ -25,7 +25,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f32_f32_max(int64_t n, const void * in, void
         "fsw                  ft0, 0(%[DST])                  \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [out_val] "f"(out_val), [DST] "r"(out)
-        : "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f32_f32_min(int64_t n, const void * in, void * out) {
@@ -48,7 +49,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f32_f32_min(int64_t n, const void * in, void
         "fsw                  ft0, 0(%[DST])                  \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [out_val] "f"(out_val), [DST] "r"(out)
-        : "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f32_f32_minmax(int64_t n, const void * in, void * out) {
@@ -78,7 +80,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f32_f32_minmax(int64_t n, const void * in, v
         "fsw                  ft1, 4(%[DST])                  \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [min_val] "f"(min_val), [max_val] "f"(max_val), [DST] "r"(out)
-        : "memory", "cc", "t0", "ft0", "ft1");
+        : "memory", "cc", "t0", "ft0", "ft1",
+          "v0", "v1", "v2", "v3", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f16_f16_minmax(int64_t n, const void * in, void * out) {
@@ -109,7 +112,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f16_f16_minmax(int64_t n, const void * in, v
         "fsh                  ft1, 2(%[DST])                  \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [min_val] "f"(min_val), [max_val] "f"(max_val), [DST] "r"(out)
-        : "memory", "cc", "t0", "ft0", "ft1");
+        : "memory", "cc", "t0", "ft0", "ft1",
+          "v0", "v1", "v2", "v3", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f16_f16_max(int64_t n, const void * in, void * out) {
@@ -133,7 +137,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f16_f16_max(int64_t n, const void * in, void
         "fsh                  ft0, 0(%[DST])                  \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [out_val] "f"(out_val), [DST] "r"(out)
-        : "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f16_f16_min(int64_t n, const void * in, void * out) {
@@ -157,7 +162,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f16_f16_min(int64_t n, const void * in, void
         "fsh                  ft0, 0(%[DST])                  \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [out_val] "f"(out_val), [DST] "r"(out)
-        : "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f16_f16_sum(int64_t n, const void * in, void * out) {
@@ -182,7 +188,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f16_f16_sum(int64_t n, const void * in, void
         "fsh                  ft0, 0(%[DST])                  \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [out_val] "f"(out_val), [DST] "r"(out)
-        : "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v1", "v2", "v3", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f32_f32_sum(int64_t n, const void * in, void * out) {
@@ -205,7 +212,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f32_f32_sum(int64_t n, const void * in, void
         "fsw                  ft0, 0(%[DST])                  \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [out_val] "f"(out_val), [DST] "r"(out)
-        : "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f32_f32_mean(int64_t n, const void * in, void * out) {
@@ -230,7 +238,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f32_f32_mean(int64_t n, const void * in, voi
         "fsw                  ft0, 0(%[DST])                  \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [out_val] "f"(out_val), [DST] "r"(out), [d_len] "f"(d_len)
-        : "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f32_i64_argmax(int64_t n, const void * in, void * out) {
@@ -271,7 +280,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f32_i64_argmax(int64_t n, const void * in, v
         "sd                   t0, 0(%[DST])                   \n\t"
         : [n] "+r"(n), [SRC] "+r"(in), [base_idx] "+r"(base_idx)
         : [init_val] "f"(init_val), [zero_idx] "r"(zero_idx), [max_idx] "r"(max_idx), [DST] "r"(out)
-        : "memory", "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f32_i64_argmin(int64_t n, const void * in, void * out) {
@@ -312,7 +322,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f32_i64_argmin(int64_t n, const void * in, v
         "sd                   t0, 0(%[DST])                   \n\t"
         : [n] "+r"(n), [SRC] "+r"(in), [base_idx] "+r"(base_idx)
         : [init_val] "f"(init_val), [zero_idx] "r"(zero_idx), [max_idx] "r"(max_idx), [DST] "r"(out)
-        : "memory", "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f16_i64_argmax(int64_t n, const void * in, void * out) {
@@ -354,7 +365,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f16_i64_argmax(int64_t n, const void * in, v
         "sd                   t0, 0(%[DST])                   \n\t"
         : [n] "+r"(n), [SRC] "+r"(in), [base_idx] "+r"(base_idx)
         : [init_val] "f"(init_val), [zero_idx] "r"(zero_idx), [max_idx] "r"(max_idx), [DST] "r"(out)
-        : "memory", "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_f16_i64_argmin(int64_t n, const void * in, void * out) {
@@ -396,7 +408,8 @@ SPINE_FORCE_INLINE void _spe_reduce_f16_i64_argmin(int64_t n, const void * in, v
         "sd                   t0, 0(%[DST])                   \n\t"
         : [n] "+r"(n), [SRC] "+r"(in), [base_idx] "+r"(base_idx)
         : [init_val] "f"(init_val), [zero_idx] "r"(zero_idx), [max_idx] "r"(max_idx), [DST] "r"(out)
-        : "memory", "cc", "t0", "ft0");
+        : "memory", "cc", "t0", "ft0",
+          "v0", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_i8_i8_max(int64_t n, const void * in, void * out) {
@@ -419,7 +432,8 @@ SPINE_FORCE_INLINE void _spe_reduce_i8_i8_max(int64_t n, const void * in, void *
         "sb                   t0, 0(%[DST])                   \n\t"
         : [n] "+r"(n), [SRC] "+r"(in)
         : [init_val] "r"(init_val), [DST] "r"(out)
-        : "memory", "cc", "t0");
+        : "memory", "cc", "t0",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_i8_i64_argmax(int64_t n, const void * in, void * out) {
@@ -460,7 +474,8 @@ SPINE_FORCE_INLINE void _spe_reduce_i8_i64_argmax(int64_t n, const void * in, vo
         "sd                   t0, 0(%[DST])                   \n\t"
         : [n] "+r"(n), [SRC] "+r"(in), [base_idx] "+r"(base_idx)
         : [init_val] "r"(init_val), [zero_idx] "r"(zero_idx), [max_idx] "r"(max_idx), [DST] "r"(out)
-        : "memory", "cc", "t0");
+        : "memory", "cc", "t0",
+          "v0", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 SPINE_FORCE_INLINE void _spe_reduce_i8_i64_argmin(int64_t n, const void * in, void * out) {
@@ -501,7 +516,8 @@ SPINE_FORCE_INLINE void _spe_reduce_i8_i64_argmin(int64_t n, const void * in, vo
         "sd                   t0, 0(%[DST])                   \n\t"
         : [n] "+r"(n), [SRC] "+r"(in), [base_idx] "+r"(base_idx)
         : [init_val] "r"(init_val), [zero_idx] "r"(zero_idx), [max_idx] "r"(max_idx), [DST] "r"(out)
-        : "memory", "cc", "t0");
+        : "memory", "cc", "t0",
+          "v0", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
 }
 
 }  // namespace mlir::speir::spekernel::rvv
