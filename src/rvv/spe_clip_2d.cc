@@ -13,6 +13,27 @@ namespace mlir::speir::spekernel::rvv {
 namespace {
 
 template <typename T> void ClipRow(const T * input, T * output, int64_t cols, T minimum, T maximum) {
+    // Tiny rows: the vector path's fixed cost (vsetvl + NaN mask + vmerge)
+    // dominates. A scalar clamp avoids the measured RVV-vs-scalar regression
+    // for cols <= 2 (crossover sits between cols=2 and cols=4 on K1).
+    if (cols <= 2) {
+        for (int64_t col = 0; col < cols; ++col) {
+            if constexpr (std::is_same_v<T, _spe_fp16_>) {
+                const float x   = static_cast<float>(input[col]);
+                const float lo  = static_cast<float>(minimum);
+                const float hi  = static_cast<float>(maximum);
+                float       val = x < lo ? lo : x;
+                val             = val > hi ? hi : val;
+                output[col]     = static_cast<_spe_fp16_>(val);
+            } else {
+                const T x   = input[col];
+                T       val = x < minimum ? minimum : x;
+                val         = val > maximum ? maximum : val;
+                output[col] = val;
+            }
+        }
+        return;
+    }
     if constexpr (std::is_same_v<T, int8_t>) {
         for (int64_t col = 0; col < cols;) {
             const size_t vl = __riscv_vsetvl_e8m8(cols - col);
