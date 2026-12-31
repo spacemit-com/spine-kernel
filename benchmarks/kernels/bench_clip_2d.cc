@@ -11,7 +11,7 @@ using namespace mlir::speir::spekernel;
 // row (x0 = 1) of `length` columns exercises the per-row vector tail handling.
 void ClipShapes(benchmark::internal::Benchmark * b) {
     b->ArgNames({ "length" });
-    for (int64_t length : { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768 }) {
+    for (int64_t length : { 1, 2, 3, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768 }) {
         b->Args({ length });
     }
 }
