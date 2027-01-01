@@ -1008,6 +1008,38 @@ TEST(Pointwise2DScalar, CastAbsClipTypeMatrix) {
 TEST(Pointwise2DRvv, CastAbsClipTypeMatrix) {
     CheckAllExtendedPointwise2DKernels<true>();
 }
+
+TEST(Pointwise2DRvv, ClipFastPathMatchesVectorPath) {
+    // The FP32 clip fast path (cols<=2) must match the vector path (cols>=3)
+    // bit-for-bit, including signed zero and NaN.
+    constexpr int64_t          bytes = sizeof(float);
+    const float                lo = 0.0f, hi = 1.0f;  // +0.0 lower bound exercises signed zero
+    const std::array<float, 7> samples = {
+        -1.0f, -0.0f, 0.0f, 0.5f, 1.0f, 1.5f, std::numeric_limits<float>::quiet_NaN()
+    };
+    for (float x : samples) {
+        std::vector<float> fast_in(1, x), fast_out(1), vec_in(3, x), vec_out(3);
+        sk::rvv::spe_clip_2d<float>(fast_in.data(), 0, bytes, fast_out.data(), 0, bytes, 1, 1, lo, hi);
+        sk::rvv::spe_clip_2d<float>(vec_in.data(), 0, 3 * bytes, vec_out.data(), 0, 3 * bytes, 1, 3, lo, hi);
+        if (std::isnan(x)) {
+            EXPECT_TRUE(std::isnan(fast_out[0]));
+            EXPECT_TRUE(std::isnan(vec_out[0]));
+        } else {
+            EXPECT_EQ(std::memcmp(&fast_out[0], &vec_out[0], bytes), 0) << "x=" << x;
+        }
+    }
+    // Padded stride + in-place: cols=2 hits the fast path, -0.0 maps to +0.0,
+    // and the guard elements outside the row stay untouched.
+    float buf[6] = { 7.0f, 7.0f, -2.0f, -0.0f, 7.0f, 7.0f };
+    sk::rvv::spe_clip_2d<float>(buf, 2 * bytes, 2 * bytes, buf, 2 * bytes, 2 * bytes, 1, 2, lo, hi);
+    EXPECT_EQ(buf[0], 7.0f);
+    EXPECT_EQ(buf[1], 7.0f);
+    EXPECT_EQ(buf[2], 0.0f);  // -2.0 clamped to the lower bound
+    EXPECT_FALSE(std::signbit(buf[3]));
+    EXPECT_EQ(buf[3], 0.0f);  // -0.0 -> +0.0
+    EXPECT_EQ(buf[4], 7.0f);
+    EXPECT_EQ(buf[5], 7.0f);
+}
 #endif
 
 template <typename T, bool RVV> void CheckBroadcast(int64_t cols) {
