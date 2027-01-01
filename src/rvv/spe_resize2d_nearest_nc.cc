@@ -164,15 +164,17 @@ inline void ResizeNearestBody(const T *              in,
     // here (see ResizeCoordStepper — the scalar oracle keeps the division).
     int64_t num_h = 0, den_h = 0;
     ResizeSrcCoord<coordinate_mode>(o_start[0], i_full[0], o_full[0], &num_h, &den_h);
-    ResizeCoordStepper h = ResizeCoordStepper::Init(num_h, den_h, ResizeCoordStep<coordinate_mode>(i_full[0]));
+    ResizeCoordStepper h =
+        ResizeCoordStepper::Init(num_h, den_h, ResizeCoordStep<coordinate_mode>(i_full[0], o_full[0]));
     for (int64_t ohi = 0; ohi < o_size[0]; ++ohi, h.Step()) {
         const int64_t src_h =
             ResizeClampView(ResizeNearestIndexFromQuot<nearest_mode>(h.quot, h.rem, h.den), i_origin[0], i_view[0]);
         int64_t num_w = 0, den_w = 0;
         ResizeSrcCoord<coordinate_mode>(o_start[1], i_full[1], o_full[1], &num_w, &den_w);
-        ResizeCoordStepper w      = ResizeCoordStepper::Init(num_w, den_w, ResizeCoordStep<coordinate_mode>(i_full[1]));
-        const T *          in_row = in + src_h * i_stride[0];
-        T *                out_row = out + ohi * o_stride[0];
+        ResizeCoordStepper w =
+            ResizeCoordStepper::Init(num_w, den_w, ResizeCoordStep<coordinate_mode>(i_full[1], o_full[1]));
+        const T * in_row  = in + src_h * i_stride[0];
+        T *       out_row = out + ohi * o_stride[0];
         for (int64_t owi = 0; owi < o_size[1]; ++owi, w.Step()) {
             const int64_t src_w =
                 ResizeClampView(ResizeNearestIndexFromQuot<nearest_mode>(w.quot, w.rem, w.den), i_origin[1], i_view[1]);

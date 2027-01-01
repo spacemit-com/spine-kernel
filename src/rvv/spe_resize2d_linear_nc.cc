@@ -44,9 +44,10 @@ inline void ResizeLinearRowF32(const float * row0,
         const size_t vl    = __riscv_vsetvl_e32m2(cin - c);
         int64_t      num_w = 0, den_w = 0;
         ResizeSrcCoord<coordinate_mode>(o_start_w, i_full_w, o_full_w, &num_w, &den_w);
-        ResizeCoordStepper w = ResizeCoordStepper::Init(num_w, den_w, ResizeCoordStep<coordinate_mode>(i_full_w));
-        int64_t            cached_l0 = -1, cached_l1 = -1;
-        vfloat32m2_t       va, vb, vd, ve;
+        ResizeCoordStepper w =
+            ResizeCoordStepper::Init(num_w, den_w, ResizeCoordStep<coordinate_mode>(i_full_w, o_full_w));
+        int64_t      cached_l0 = -1, cached_l1 = -1;
+        vfloat32m2_t va, vb, vd, ve;
         for (int64_t owi = 0; owi < o_size_w; ++owi, w.Step()) {
             const int64_t l0 = ResizeClampView(w.quot, i_origin_w, i_view_w);
             const int64_t l1 = ResizeClampView(w.quot + 1, i_origin_w, i_view_w);
@@ -93,9 +94,10 @@ inline void ResizeLinearRowF16(const _spe_fp16_ * row0,
         const size_t vl    = __riscv_vsetvl_e16m2(cin - c);
         int64_t      num_w = 0, den_w = 0;
         ResizeSrcCoord<coordinate_mode>(o_start_w, i_full_w, o_full_w, &num_w, &den_w);
-        ResizeCoordStepper w = ResizeCoordStepper::Init(num_w, den_w, ResizeCoordStep<coordinate_mode>(i_full_w));
-        int64_t            cached_l0 = -1, cached_l1 = -1;
-        vfloat32m4_t       va, vb, vd, ve;
+        ResizeCoordStepper w =
+            ResizeCoordStepper::Init(num_w, den_w, ResizeCoordStep<coordinate_mode>(i_full_w, o_full_w));
+        int64_t      cached_l0 = -1, cached_l1 = -1;
+        vfloat32m4_t va, vb, vd, ve;
         for (int64_t owi = 0; owi < o_size_w; ++owi, w.Step()) {
             const int64_t l0 = ResizeClampView(w.quot, i_origin_w, i_view_w);
             const int64_t l1 = ResizeClampView(w.quot + 1, i_origin_w, i_view_w);
@@ -139,7 +141,8 @@ inline void ResizeLinearBody(const T *              in,
     // stepper remainder. The scalar oracle keeps the division form.
     int64_t num_h = 0, den_h = 0;
     ResizeSrcCoord<coordinate_mode>(o_start[0], i_full[0], o_full[0], &num_h, &den_h);
-    ResizeCoordStepper h = ResizeCoordStepper::Init(num_h, den_h, ResizeCoordStep<coordinate_mode>(i_full[0]));
+    ResizeCoordStepper h =
+        ResizeCoordStepper::Init(num_h, den_h, ResizeCoordStep<coordinate_mode>(i_full[0], o_full[0]));
     for (int64_t ohi = 0; ohi < o_size[0]; ++ohi, h.Step()) {
         const int64_t l0h     = ResizeClampView(h.quot, i_origin[0], i_view[0]);
         const int64_t l1h     = ResizeClampView(h.quot + 1, i_origin[0], i_view[0]);
@@ -172,8 +175,10 @@ inline void ResizeLinearBody(const T *              in,
 
 DEFINE_RVV_RESIZE2D_LINEAR(float, COORDINATE_MODE_ASYMMETRIC);
 DEFINE_RVV_RESIZE2D_LINEAR(float, COORDINATE_MODE_HALF_PIXEL);
+DEFINE_RVV_RESIZE2D_LINEAR(float, COORDINATE_MODE_ALIGN_CORNERS);
 DEFINE_RVV_RESIZE2D_LINEAR(_spe_fp16_, COORDINATE_MODE_ASYMMETRIC);
 DEFINE_RVV_RESIZE2D_LINEAR(_spe_fp16_, COORDINATE_MODE_HALF_PIXEL);
+DEFINE_RVV_RESIZE2D_LINEAR(_spe_fp16_, COORDINATE_MODE_ALIGN_CORNERS);
 
 #undef DEFINE_RVV_RESIZE2D_LINEAR
 
