@@ -1028,6 +1028,13 @@ TEST(Pointwise2DRvv, ClipFastPathMatchesVectorPath) {
             EXPECT_EQ(std::memcmp(&fast_out[0], &vec_out[0], bytes), 0) << "x=" << x;
         }
     }
+    // Upper-bound signed zero: +0.0 input clamped to hi=-0.0 yields -0.0.
+    {
+        float in[1] = { 0.0f }, out[1] = { 7.0f };
+        sk::rvv::spe_clip_2d<float>(in, 0, bytes, out, 0, bytes, 1, 1, -1.0f, -0.0f);
+        EXPECT_TRUE(std::signbit(out[0]));
+        EXPECT_EQ(out[0], 0.0f);
+    }
     // Padded stride + in-place: cols=2 hits the fast path, -0.0 maps to +0.0,
     // and the guard elements outside the row stay untouched.
     float buf[6] = { 7.0f, 7.0f, -2.0f, -0.0f, 7.0f, 7.0f };
