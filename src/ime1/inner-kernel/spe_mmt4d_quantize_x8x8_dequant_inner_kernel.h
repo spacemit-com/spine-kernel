@@ -129,47 +129,13 @@ static inline void _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip
                                                                                  float   max_f,
                                                                                  float   min_f) {
     __asm__ volatile(
-        // IME1 computes four rows per A register. The first four rows need only
-        // the first 32 bytes of each 64-byte packed tile. Each pair v16:v17,
-        // v18:v19, v20:v21, v22:v23 accumulates four adjacent columns.
-        // Keep the single-row path separate to minimize decode latency.
-        // Callers pass 1 <= mr <= 8: spe_mmt4d_quantize_v2 returns for m <= 0 and derives
-        // mr from std::min(m - mi, mb), so no zero-row tile reaches this kernel.
-        "li                   t0, 1                            \n\t"
-        "bne                  %[mr], t0, L_dq1_multi%=         \n\t"
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_COMPUTE_S8(dq1)
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_LO("v16", "v18", "v20", "v22")
-        // After the row select the accumulators are dead, so the single-row path uses
-        // v18 and v20 as scratch and stores straight to %[out]. The two-to-four-row
-        // path must keep v16..v23 live, so its rows use v2 and store through _SM_OUT.
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dq1, 0, 0, "v18", "v20", "(%[out])")
-        "j                    L_dq1_done%=                     \n\t"
-        "L_dq1_multi%=:                                        \n\t"
-        // Two to four rows: keep accumulators live until the last valid store.
-        "li                   t0, 4                            \n\t"
-        "bgt                  %[mr], t0, L_dq4_m8%=            \n\t"
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_COMPUTE_S8(dq4)
-        // Within each register the low and high halves hold consecutive rows.
-        "mv                   " _SM_OUT ", %[out]                       \n\t"
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_LO("v16", "v18", "v20", "v22")
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dq4, 0, 0, "v2", "v2", "(" _SM_OUT ")")
-        "add                  " _SM_OUT ", " _SM_OUT ", %[out_stride1]           \n\t"
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_HI("v16", "v18", "v20", "v22")
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dq4, 1, 4, "v2", "v2", "(" _SM_OUT ")")
-        "li                   t0, 2                            \n\t"
-        "beq                  %[mr], t0, L_dq4_done%=          \n\t"
-        "add                  " _SM_OUT ", " _SM_OUT ", %[out_stride1]           \n\t"
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_LO("v17", "v19", "v21", "v23")
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dq4, 2, 8, "v2", "v2", "(" _SM_OUT ")")
-        "li                   t0, 3                            \n\t"
-        "beq                  %[mr], t0, L_dq4_done%=          \n\t"
-        "add                  " _SM_OUT ", " _SM_OUT ", %[out_stride1]           \n\t"
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_HI("v17", "v19", "v21", "v23")
-        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dq4, 3, 12, "v2", "v2", "(" _SM_OUT ")")
-        "L_dq4_done%=:                                         \n\t"
-        "j                    L_dq1_done%=                     \n\t"
-        "L_dq4_m8%=:\n\t" MMT4D_QUANTIZE_M8N16K8_PREPROCESS MMT4D_QUANTIZE_M8N16K8_COMPUTE_S8
-            MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32 MMT4D_QUANTIZE_M8N16K8_STORE_F32 "L_dq1_done%=:\n\t"
+        MMT4D_QUANTIZE_M8N16K8_PREPROCESS
+
+            MMT4D_QUANTIZE_M8N16K8_COMPUTE_S8
+
+                MMT4D_QUANTIZE_M8N16K8_POSTPROCESS_F32
+
+                    MMT4D_QUANTIZE_M8N16K8_STORE_F32
         :
         : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [ldc] "r"(k), [nb] "r"(valid_n), [mr] "r"(valid_m),
           [ld_acc] "r"(acc_stride), [colsum] "r"(cols_sum), [scale] "r"(scale), [bias] "r"(bias), [out_zp] "f"(zp_f32),
@@ -177,6 +143,63 @@ static inline void _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip
         : "cc", "memory", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "v0", "v1",
           "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18",
           "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
+}
+
+static inline __attribute__((noinline)) void _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip_smallm(
+    void *  lhs,
+    void *  rhs,
+    void *  out,
+    void *  cols_sum,
+    void *  rows_sum,
+    void *  scale,
+    void *  bias,
+    int64_t kc,
+    int64_t k,
+    int64_t valid_m,
+    int64_t valid_n,
+    int64_t acc_stride,
+    int64_t out_stride,
+    float   zp_f32,
+    float   max_f,
+    float   min_f) {
+    // clang-format off
+    __asm__ volatile(
+        // Precondition: 1 <= valid_m <= 4.  One 4-stage pipelined K loop for both the single-row and the
+        // two-to-four-row case (the accumulators v16..v23 are identical); the rows are selected and stored
+        // after the loop.  spe_mmt4d_quantize_v2 calls this function only when mr <= 4; everything else
+        // goes to the untouched M8 inline function.
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_COMPUTE_S8(dqs)
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_LO("v16", "v18", "v20", "v22")
+        "li                   t0, 1                            \n\t"
+        "beq                  %[mr], t0, L_dqs_single%=        \n\t"
+        "mv                   " _SM_OUT ", %[out]                       \n\t"
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dqm, 0, 0, "v2", "v2", "(" _SM_OUT ")")
+        "add                  " _SM_OUT ", " _SM_OUT ", %[out_stride1]           \n\t"
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_HI("v16", "v18", "v20", "v22")
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dqm, 1, 4, "v2", "v2", "(" _SM_OUT ")")
+        "li                   t0, 2                            \n\t"
+        "beq                  %[mr], t0, L_dqs_done%=          \n\t"
+        "add                  " _SM_OUT ", " _SM_OUT ", %[out_stride1]           \n\t"
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_LO("v17", "v19", "v21", "v23")
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dqm, 2, 8, "v2", "v2", "(" _SM_OUT ")")
+        "li                   t0, 3                            \n\t"
+        "beq                  %[mr], t0, L_dqs_done%=          \n\t"
+        "add                  " _SM_OUT ", " _SM_OUT ", %[out_stride1]           \n\t"
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_HI("v17", "v19", "v21", "v23")
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dqm, 3, 12, "v2", "v2", "(" _SM_OUT ")")
+        "L_dqs_done%=:                                         \n\t"
+        "j                    L_dqs_end%=                      \n\t"
+        "L_dqs_single%=:                                       \n\t"
+        MMT4D_QUANTIZE_M8N16K8_SMALLM_POSTPROCESS_F32(dqs, 0, 0, "v18", "v20", "(%[out])")
+        "L_dqs_end%=:                                          \n\t"
+        :
+        : [a] "r"(lhs), [b] "r"(rhs), [k] "r"(kc), [ldc] "r"(k), [nb] "r"(valid_n), [mr] "r"(valid_m),
+          [ld_acc] "r"(acc_stride), [colsum] "r"(cols_sum), [scale] "r"(scale), [bias] "r"(bias), [out_zp] "f"(zp_f32),
+          [fmax] "f"(max_f), [fmin] "f"(min_f), [out_stride1] "r"(out_stride), [out] "r"(out), [row_sum] "r"(rows_sum)
+        : "cc", "memory", "t0", "t1", "t2", "t3", "t4", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "v0", "v1",
+          "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18",
+          "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
+    // clang-format on
 }
 
 static inline void _spe_mmt4d_quantize_s8s8f16_m8n16k8_exact_dq_colrow_bias_clip(void *  lhs,

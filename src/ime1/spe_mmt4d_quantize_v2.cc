@@ -78,8 +78,13 @@ auto spe_mmt4d_quantize_v2(lhs_type lhs,
                     _spe_mmt4d_quantize_s8s8f16_m8n16k8_exact_dq_colrow_bias_clip(
                         a, b, c, cols, rows, scale, bias, kc, k, mr, nr, nb, out_stride[1], zp, hi, lo);
                 } else {
-                    _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip(
-                        a, b, c, cols, rows, scale, bias, kc, k, mr, nr, nb, out_stride[1], zp, hi, lo);
+                    if (__builtin_expect(mr <= 4, 0)) {
+                        _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip_smallm(
+                            a, b, c, cols, rows, scale, bias, kc, k, mr, nr, nb, out_stride[1], zp, hi, lo);
+                    } else {
+                        _spe_mmt4d_quantize_s8s8f32_m8n16k8_exact_dq_colrow_bias_clip(
+                            a, b, c, cols, rows, scale, bias, kc, k, mr, nr, nb, out_stride[1], zp, hi, lo);
+                    }
                 }
             }
         } else {

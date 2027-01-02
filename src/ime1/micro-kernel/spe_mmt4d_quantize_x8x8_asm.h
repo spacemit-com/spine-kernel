@@ -68,11 +68,7 @@
 /* Scalar register aliases — temporaries */
 #define _TMP_VL     "t0"    // Temporary: vsetvli result / loop counter
 /* Scalar register aliases — small-M paths (mr <= 4) of the M8N16K8 dequant kernel */
-#define _SM_A        "t1"    // Packed LHS tile pointer (only the first 32 of 64 bytes are read)
-#define _SM_B        "t2"    // Packed RHS tile pointer during the K loop
-#define _SM_K        "t3"    // Remaining K8 tiles
-#define _SM_STEP     "t4"    // K8 tiles per unrolled iteration (4)
-#define _SM_OUT      "t2"    // Output row pointer (the same register as _SM_B, dead after the K loop)
+#define _SM_OUT      "t2"    // Output row pointer (t2, unused by the 4-row compute pipeline)
 
 // ========== MMT4D QUANTIZE M8N16K8 Modular Macros ==========
 
@@ -251,7 +247,6 @@
 #define MMT4D_QUANTIZE_M8N16K8_STORE_F16                                                         \
     M8N16K8_SAVE_E16_CODE
 
-
 // ========== MMT4D QUANTIZE M8N16K8 small-M (mr <= 4) Modular Macros ==========
 // Shared by the one-row and two-to-four-row paths of the INT8 -> FP32 dequant
 // kernel. Each path instantiates the macros with its own label tag, so the two
@@ -266,67 +261,63 @@
 // accumulator pair holds four rows of four INT32 lanes each, consecutive rows in
 // the low and high half of a register.
 #define MMT4D_QUANTIZE_M8N16K8_SMALLM_COMPUTE_S8(tag)                                            \
-    "mv               " _SM_A ", " _A"                                    \n\t"                  \
-    "mv               " _SM_B ", " _B"                                    \n\t"                  \
-    "mv               " _SM_K ", " _K"                                    \n\t"                  \
     "vsetvli          " _TMP_VL ", zero, e32, m8, ta, ma                  \n\t"                  \
     "vmv.v.i          v16, 0                                              \n\t"                  \
-    "vsetvli          " _TMP_VL ", zero, e8, m1, ta, ma                   \n\t"                  \
-    "li               " _SM_STEP ", 4                                     \n\t"                  \
-    "blt              " _SM_K ", " _SM_STEP ", L_" #tag "_rem%=           \n\t"                  \
-    "L_" #tag "_loop%=:                                                   \n\t"                  \
-    "vle8.v           v8, (" _SM_A ")                                     \n\t"                  \
-    "vl4re8.v         v0, (" _SM_B ")                                     \n\t"                  \
-    "addi             " _SM_A ", " _SM_A ", 64                            \n\t"                  \
-    "addi             " _SM_B ", " _SM_B ", 128                           \n\t"                  \
-    "vle8.v           v9, (" _SM_A ")                                     \n\t"                  \
-    "vl4re8.v         v4, (" _SM_B ")                                     \n\t"                  \
-    "addi             " _SM_A ", " _SM_A ", 64                            \n\t"                  \
-    "addi             " _SM_B ", " _SM_B ", 128                           \n\t"                  \
-    "smt.vmadot       v16, v8, v0                                         \n\t"                  \
-    "smt.vmadot       v18, v8, v1                                         \n\t"                  \
-    "smt.vmadot       v20, v8, v2                                         \n\t"                  \
-    "smt.vmadot       v22, v8, v3                                         \n\t"                  \
-    "vle8.v           v8, (" _SM_A ")                                     \n\t"                  \
-    "vl4re8.v         v0, (" _SM_B ")                                     \n\t"                  \
-    "addi             " _SM_A ", " _SM_A ", 64                            \n\t"                  \
-    "addi             " _SM_B ", " _SM_B ", 128                           \n\t"                  \
-    "smt.vmadot       v16, v9, v4                                         \n\t"                  \
-    "smt.vmadot       v18, v9, v5                                         \n\t"                  \
-    "smt.vmadot       v20, v9, v6                                         \n\t"                  \
-    "smt.vmadot       v22, v9, v7                                         \n\t"                  \
-    "vle8.v           v9, (" _SM_A ")                                     \n\t"                  \
-    "vl4re8.v         v4, (" _SM_B ")                                     \n\t"                  \
-    "addi             " _SM_A ", " _SM_A ", 64                            \n\t"                  \
-    "addi             " _SM_B ", " _SM_B ", 128                           \n\t"                  \
-    "smt.vmadot       v16, v8, v0                                         \n\t"                  \
-    "smt.vmadot       v18, v8, v1                                         \n\t"                  \
-    "smt.vmadot       v20, v8, v2                                         \n\t"                  \
-    "smt.vmadot       v22, v8, v3                                         \n\t"                  \
-    "smt.vmadot       v16, v9, v4                                         \n\t"                  \
-    "smt.vmadot       v18, v9, v5                                         \n\t"                  \
-    "smt.vmadot       v20, v9, v6                                         \n\t"                  \
-    "smt.vmadot       v22, v9, v7                                         \n\t"                  \
-    "sub              " _SM_K ", " _SM_K ", " _SM_STEP"                   \n\t"                  \
-    "bge              " _SM_K ", " _SM_STEP ", L_" #tag "_loop%=          \n\t"                  \
-    "L_" #tag "_rem%=:                                                    \n\t"                  \
-    "beqz             " _SM_K ", L_" #tag "_extract%=                     \n\t"                  \
+    "vsetvli          " _TMP_VL ", zero, e32, m1, tu, mu                  \n\t"                  \
+    "mv               " _A0 ",  " _A "                                    \n\t"                  \
+    "addi             " _A2 ",  " _A ", 8*8                               \n\t"                  \
+    "mv               " _B0 ",  " _B "                                    \n\t"                  \
+    "addi             " _B1 ",  " _B ", 4*8                               \n\t"                  \
+    "addi             " _B2 ",  " _B ", 4*8*2                             \n\t"                  \
+    "addi             " _B3 ",  " _B ", 4*8*3                             \n\t"                  \
+    "addi             " _B4 ",  " _B ", 4*8*4                             \n\t"                  \
+    "addi             " _B5 ",  " _B ", 4*8*5                             \n\t"                  \
+    "addi             " _B6 ",  " _B ", 4*8*6                             \n\t"                  \
+    "addi             " _B7 ",  " _B ", 4*8*7                             \n\t"                  \
+    "srli             " _TMP_VL ",  " _K ",       2                       \n\t"                  \
+    "blez             " _TMP_VL ",  L_" #tag "_tail%=                     \n\t"                  \
+    MMT4D_QUANTIZE_S8_4x8x16_I(2*8*8)                                                            \
+    "addi             " _TMP_VL ", " _TMP_VL ", -1                        \n\t"                  \
+    "blez             " _TMP_VL ", L_" #tag "_mainloop_tail%=             \n\t"                  \
+    ".align 4                                                             \n\t"                  \
+    "L_" #tag "_mainloop%=:                                               \n\t"                  \
+    MMT4D_QUANTIZE_S8_4x8x16_M2(2*8*8)                                                           \
+    MMT4D_QUANTIZE_S8_4x8x16_M3                                                                  \
+    MMT4D_QUANTIZE_S8_4x8x16_M4(2*8*8)                                                           \
+    MMT4D_QUANTIZE_S8_4x8x16_M1                                                                  \
+    "addi             " _TMP_VL ", " _TMP_VL ", -1                        \n\t"                  \
+    "bgtz             " _TMP_VL ", L_" #tag "_mainloop%=                  \n\t"                  \
+    "L_" #tag "_mainloop_tail%=:                                          \n\t"                  \
+    MMT4D_QUANTIZE_S8_4x8x16_E2                                                                  \
+    MMT4D_QUANTIZE_S8_4x8x16_E3                                                                  \
+    MMT4D_QUANTIZE_S8_4x8x16_E4                                                                  \
     "L_" #tag "_tail%=:                                                   \n\t"                  \
-    "vle8.v           v8, (" _SM_A ")                                     \n\t"                  \
-    "vl4re8.v         v0, (" _SM_B ")                                     \n\t"                  \
-    "addi             " _SM_A ", " _SM_A ", 64                            \n\t"                  \
-    "addi             " _SM_B ", " _SM_B ", 128                           \n\t"                  \
+    "andi             " _TMP_VL ", " _K ",         3                      \n\t"                  \
+    "blez             " _TMP_VL ", L_" #tag "_extract%=                   \n\t"                  \
+    "vsetvli          " _A2 ", zero, e8,  m1, tu, mu                      \n\t"                  \
+    "L_" #tag "_tailloop%=:                                               \n\t"                  \
+    "vle8.v           v8, (" _A0 ")                                       \n\t"                  \
+    "addi             " _A0 ", " _A0 ", 8*8                               \n\t"                  \
+    "vle8.v           v0, (" _B0 ")                                       \n\t"                  \
+    "addi             " _B0 ", " _B0 ",  4*4*8                            \n\t"                  \
+    "vle8.v           v1, (" _B1 ")                                       \n\t"                  \
+    "addi             " _B1 ", " _B1 ",  4*4*8                            \n\t"                  \
+    "vle8.v           v2, (" _B2 ")                                       \n\t"                  \
+    "addi             " _B2 ", " _B2 ",  4*4*8                            \n\t"                  \
+    "vle8.v           v3, (" _B3 ")                                       \n\t"                  \
+    "addi             " _B3 ", " _B3 ",  4*4*8                            \n\t"                  \
     "smt.vmadot       v16, v8, v0                                         \n\t"                  \
     "smt.vmadot       v18, v8, v1                                         \n\t"                  \
     "smt.vmadot       v20, v8, v2                                         \n\t"                  \
     "smt.vmadot       v22, v8, v3                                         \n\t"                  \
-    "addi             " _SM_K ", " _SM_K ", -1                            \n\t"                  \
-    "bnez             " _SM_K ", L_" #tag "_tail%=                        \n\t"                  \
+    "addi             " _TMP_VL ", " _TMP_VL ", -1                        \n\t"                  \
+    "bgtz             " _TMP_VL ", L_" #tag "_tailloop%=                  \n\t"                  \
     "L_" #tag "_extract%=:                                                \n\t"                  \
 
 // SELECT_LO / SELECT_HI: move one accumulated row into v0:v1 (e32, m2). The low halves
 // of the accumulator pairs hold rows 0 and 2, the high halves rows 1 and 3; r0..r3 name
 // the four pairs (v16/v18/v20/v22 for rows 0 and 1, v17/v19/v21/v23 for rows 2 and 3).
+
 #define MMT4D_QUANTIZE_M8N16K8_SMALLM_SELECT_LO(r0, r1, r2, r3)                                  \
     "vsetvli          " _TMP_VL ", zero, e32, m1, tu, mu                  \n\t"                  \
     "vmv.v.v          v0, " r0"                                           \n\t"                  \
@@ -711,11 +702,11 @@
     "smt.vmadot       v22, v14, v7                                        \n\t"                  \
     "smt.vmadot       v30, v15, v7                                        \n\t"
 
-#define MMT4D_QUANTIZE_S8_4x8x16_I                                                               \
+#define MMT4D_QUANTIZE_S8_4x8x16_I(astride)                                                      \
     "vle32.v          v8, (" _A0 ")                                       \n\t"                  \
-    "addi             " _A0 ", " _A0 ", 2*4*8                             \n\t"                  \
+    "addi             " _A0 ", " _A0 ", " #astride "                      \n\t"                  \
     "vle32.v          v10, (" _A2 ")                                      \n\t"                  \
-    "addi             " _A2 ", " _A2 ", 2*4*8                             \n\t"                  \
+    "addi             " _A2 ", " _A2 ", " #astride "                      \n\t"                  \
     "vle32.v          v0, (" _B0 ")                                       \n\t"                  \
     "addi             " _B0 ", " _B0 ", 8*4*8                             \n\t"                  \
     "vle32.v          v1, (" _B1 ")                                       \n\t"                  \
@@ -733,9 +724,9 @@
     "vle32.v          v7, (" _B7 ")                                       \n\t"                  \
     "addi             " _B7 ", " _B7 ", 8*4*8                             \n\t"                  \
     "vle32.v          v12, (" _A0 ")                                      \n\t"                  \
-    "addi             " _A0 ", " _A0 ", 2*4*8                             \n\t"                  \
+    "addi             " _A0 ", " _A0 ", " #astride "                      \n\t"                  \
     "vle32.v          v14, (" _A2 ")                                      \n\t"                  \
-    "addi             " _A2 ", " _A2 ", 2*4*8                             \n\t"                  \
+    "addi             " _A2 ", " _A2 ", " #astride "                      \n\t"                  \
     "smt.vmadot       v16, v8, v0                                         \n\t"                  \
     "smt.vmadot       v18, v8, v1                                         \n\t"                  \
     "vle32.v          v0, (" _B0 ")                                       \n\t"                  \
@@ -759,7 +750,7 @@
     "vle32.v          v2, (" _B2 ")                                       \n\t"                  \
     "addi             " _B2 ", " _B2 ", 8*4*8                             \n\t"
 
-#define MMT4D_QUANTIZE_S8_4x8x16_M2                                                              \
+#define MMT4D_QUANTIZE_S8_4x8x16_M2(astride)                                                     \
     "smt.vmadot       v16, v10, v4                                        \n\t"                  \
     "vle32.v          v3, (" _B3 ")                                       \n\t"                  \
     "addi             " _B3 ", " _B3 ", 8*4*8                             \n\t"                  \
@@ -775,9 +766,9 @@
     "vle32.v          v7, (" _B7 ")                                       \n\t"                  \
     "addi             " _B7 ", " _B7 ", 8*4*8                             \n\t"                  \
     "vle32.v          v8, (" _A0 ")                                       \n\t"                  \
-    "addi             " _A0 ", " _A0 ", 2*4*8                             \n\t"                  \
+    "addi             " _A0 ", " _A0 ", " #astride "                      \n\t"                  \
     "vle32.v          v10, (" _A2 ")                                      \n\t"                  \
-    "addi             " _A2 ", " _A2 ", 2*4*8                             \n\t"
+    "addi             " _A2 ", " _A2 ", " #astride "                      \n\t"
 
 #define MMT4D_QUANTIZE_S8_4x8x16_M3                                                              \
     "smt.vmadot       v16, v12, v0                                        \n\t"                  \
@@ -791,7 +782,7 @@
     "vle32.v          v2, (" _B2 ")                                       \n\t"                  \
     "addi             " _B2 ", " _B2 ", 8*4*8                             \n\t"
 
-#define MMT4D_QUANTIZE_S8_4x8x16_M4                                                              \
+#define MMT4D_QUANTIZE_S8_4x8x16_M4(astride)                                                     \
     "smt.vmadot       v16, v14, v4                                        \n\t"                  \
     "vle32.v          v3, (" _B3 ")                                       \n\t"                  \
     "addi             " _B3 ", " _B3 ", 8*4*8                             \n\t"                  \
@@ -807,9 +798,9 @@
     "vle32.v          v7, (" _B7 ")                                       \n\t"                  \
     "addi             " _B7 ", " _B7 ", 8*4*8                             \n\t"                  \
     "vle32.v          v12, (" _A0 ")                                      \n\t"                  \
-    "addi             " _A0 ", " _A0 ", 2*4*8                             \n\t"                  \
+    "addi             " _A0 ", " _A0 ", " #astride "                      \n\t"                  \
     "vle32.v          v14, (" _A2 ")                                      \n\t"                  \
-    "addi             " _A2 ", " _A2 ", 2*4*8                             \n\t"
+    "addi             " _A2 ", " _A2 ", " #astride "                      \n\t"
 
 #define MMT4D_QUANTIZE_S8_4x8x16_E2                                                              \
     "smt.vmadot       v16, v10, v4                                        \n\t"                  \
@@ -2625,7 +2616,6 @@
   "vmax.vx          v7, v7, " _FMIN "                                     \n\t"                  \
   "vmin.vx          v7, v7, " _FMAX "                                     \n\t"
 
-
 #define M4N8K8_SAVE_CODE                                                                         \
   "vse8.v           v0, (" _OUT ")                                        \n\t"                  \
   "addi             " _A0 ", " _MR ", -1                                  \n\t"                  \
@@ -2661,7 +2651,6 @@
   "blez             " _A0 ", QUIT%=                                       \n\t"                  \
   "QUIT%=:                                                                \n\t"
 
-
 #define M8N8K8_HEAD_CODE                                                                         \
   "vsetvli          " _A2 ",  zero, e32, m1, tu, mu                       \n\t"                  \
   SPE_ASM_MV(SPE_ASM_PRODUCT(SPE_ASM_VPR(v16, v23, 1), SPE_ASM_GPR(x0)))                         \
@@ -2691,7 +2680,6 @@
   "vslidedown.vi    v5, v17, 4, v0.t                                      \n\t"                  \
   "vslidedown.vi    v7, v20, 4, v0.t                                      \n\t"                  \
   "vslidedown.vi    v9, v21, 4, v0.t                                      \n\t"
-
 
 #define M8N8K8_SCALE_BIAS_ZP_MINMAX_CODE                                                         \
   "vsetvli          " _A2 ", zero, e32, m1, tu, mu                        \n\t"                  \
@@ -2855,7 +2843,6 @@
   "vmax.vx          v7, v7, " _FMIN "                                     \n\t"                  \
   "vmin.vx          v7, v7, " _FMAX "                                     \n\t"
 
-
 #define M8N8K8_SAVE_CODE                                                                         \
   "vse8.v           v0, (" _OUT ")                                        \n\t"                  \
   "addi             " _A0 ", " _MR ", -1                                  \n\t"                  \
@@ -2889,7 +2876,6 @@
   "addi             " _A0 ", " _A0 ", -1                                  \n\t"                  \
   "add              " _A1 ", " _A1 ", " _OUT_STRIDE "                     \n\t"                  \
   "blez             " _A0 ", QUIT%=                                       \n\t"
-
 
 #define M8N16K8_NOCOLSUM_CODE                                                                    \
   "vsetvli          " _A2 ", zero, e32, m1, tu, mu                        \n\t"                  \
@@ -2940,7 +2926,6 @@
   "vfadd.vv         v12, v12, v20                                         \n\t"                  \
   "vfadd.vv         v14, v14, v20                                         \n\t"                  \
   "L_finishBias%=:                                                        \n\t"
-
 
 #define M8N16K8_HP_RESIDUAL_ADD_CODE(SRC_PTR, SRC_STRIDE)                                        \
   "vsetvli          " _A2 ", " _NB ", e8, mf2, tu, mu                     \n\t"                  \
@@ -3319,14 +3304,14 @@
   "addi             " _B7 ",  " _B ", 4*8*7                               \n\t"                  \
   "srli             " _TMP_VL ",  " _K ",       2                         \n\t"                  \
   "blez             " _TMP_VL ",  M4x32x16_TAIL%=                         \n\t"                  \
-  MMT4D_QUANTIZE_S8_4x8x16_I                                                                     \
+  MMT4D_QUANTIZE_S8_4x8x16_I(2*4*8)                                                              \
   "addi             " _TMP_VL ", " _TMP_VL ", -1                          \n\t"                  \
   "blez             " _TMP_VL ", M4x32x16_MAINLOOP_TAIL%=                 \n\t"                  \
   ".align 4                                                               \n\t"                  \
   "M4x32x16_MAINLOOP%=:                                                   \n\t"                  \
-  MMT4D_QUANTIZE_S8_4x8x16_M2                                                                    \
+  MMT4D_QUANTIZE_S8_4x8x16_M2(2*4*8)                                                             \
   MMT4D_QUANTIZE_S8_4x8x16_M3                                                                    \
-  MMT4D_QUANTIZE_S8_4x8x16_M4                                                                    \
+  MMT4D_QUANTIZE_S8_4x8x16_M4(2*4*8)                                                             \
   MMT4D_QUANTIZE_S8_4x8x16_M1                                                                    \
   "addi             " _TMP_VL ", " _TMP_VL ", -1                          \n\t"                  \
   "bgtz             " _TMP_VL ", M4x32x16_MAINLOOP%=                      \n\t"                  \
