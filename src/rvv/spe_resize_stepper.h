@@ -43,8 +43,12 @@ constexpr int64_t ResizeCoordStep(int64_t i_full, int64_t o_full) {
     } else if constexpr (coordinate_mode ==
                          mlir::speir::spekernel::spe_resize_op_coordinate_mode::COORDINATE_MODE_HALF_PIXEL) {
         return 2 * i_full;
-    } else {
+    } else if constexpr (coordinate_mode ==
+                         mlir::speir::spekernel::spe_resize_op_coordinate_mode::COORDINATE_MODE_ALIGN_CORNERS) {
         return (o_full <= 1 || i_full <= 1) ? 0 : (i_full - 1);
+    } else {
+        static_assert(kUnsupportedResizeCoordMode<coordinate_mode>, "unsupported spe_resize_op_coordinate_mode");
+        return 0;
     }
 }
 

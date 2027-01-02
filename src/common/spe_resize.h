@@ -23,6 +23,9 @@ inline int64_t ResizeFloorDiv(int64_t num, int64_t den) {
     return num >= 0 ? num / den : -((-num + den - 1) / den);
 }
 
+template <mlir::speir::spekernel::spe_resize_op_coordinate_mode>
+inline constexpr bool kUnsupportedResizeCoordMode = false;
+
 // Exact rational source coordinate of GLOBAL output index `dst` along one
 // axis, in the full-image frame: num/den == src.
 //   asymmetric    : src = dst * i_full / o_full
@@ -38,7 +41,8 @@ inline void ResizeSrcCoord(int64_t dst, int64_t i_full, int64_t o_full, int64_t 
                          mlir::speir::spekernel::spe_resize_op_coordinate_mode::COORDINATE_MODE_HALF_PIXEL) {
         *num = (2 * dst + 1) * i_full - o_full;
         *den = 2 * o_full;
-    } else {
+    } else if constexpr (coordinate_mode ==
+                         mlir::speir::spekernel::spe_resize_op_coordinate_mode::COORDINATE_MODE_ALIGN_CORNERS) {
         if (o_full <= 1 || i_full <= 1) {
             *num = 0;
             *den = 1;
@@ -46,6 +50,8 @@ inline void ResizeSrcCoord(int64_t dst, int64_t i_full, int64_t o_full, int64_t 
             *num = dst * (i_full - 1);
             *den = o_full - 1;
         }
+    } else {
+        static_assert(kUnsupportedResizeCoordMode<coordinate_mode>, "unsupported spe_resize_op_coordinate_mode");
     }
 }
 
