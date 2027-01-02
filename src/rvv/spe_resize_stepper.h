@@ -8,7 +8,8 @@ namespace mlir::speir::spekernel::rvv {
 
 // Incremental exact-rational coordinate walker for the vectorized bodies.
 // Walking consecutive output indices advances the source coordinate by an
-// exact rational step (i_full per index, 2*i_full for half_pixel), so the
+// exact rational step (i_full for asymmetric, 2*i_full for half_pixel, and
+// (o_full <= 1 || i_full <= 1 ? 0 : i_full - 1) for align_corners), so the
 // per-pixel hardware division of ResizeFloorDiv becomes an add + carry —
 // on the A100 the division dominates the resize loop (~30 cycles each).
 // The scalar reference bodies intentionally keep the division form: they
@@ -35,12 +36,19 @@ struct ResizeCoordStepper {
 
 // Numerator increment per output index for a coordinate mode.
 template <mlir::speir::spekernel::spe_resize_op_coordinate_mode coordinate_mode>
-constexpr int64_t ResizeCoordStep(int64_t i_full) {
+constexpr int64_t ResizeCoordStep(int64_t i_full, int64_t o_full) {
     if constexpr (coordinate_mode ==
                   mlir::speir::spekernel::spe_resize_op_coordinate_mode::COORDINATE_MODE_ASYMMETRIC) {
         return i_full;
-    } else {
+    } else if constexpr (coordinate_mode ==
+                         mlir::speir::spekernel::spe_resize_op_coordinate_mode::COORDINATE_MODE_HALF_PIXEL) {
         return 2 * i_full;
+    } else if constexpr (coordinate_mode ==
+                         mlir::speir::spekernel::spe_resize_op_coordinate_mode::COORDINATE_MODE_ALIGN_CORNERS) {
+        return (o_full <= 1 || i_full <= 1) ? 0 : (i_full - 1);
+    } else {
+        static_assert(kUnsupportedResizeCoordMode<coordinate_mode>, "unsupported spe_resize_op_coordinate_mode");
+        return 0;
     }
 }
 

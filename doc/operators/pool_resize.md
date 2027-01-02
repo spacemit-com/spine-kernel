@@ -43,7 +43,7 @@ int main() {
 
 ## Resize
 
-模板参数为类型、NB、`spe_resize_op_coordinate_mode`，最近邻另传 `spe_resize2d_nearest_mode`。支持 asymmetric 和 half_pixel 坐标，最近邻支持 floor 和 round_prefer_floor。线性插值的 INT8 使用 scalar。具体类型和分块组合见各实现的显式实例。
+模板参数为类型、NB、`spe_resize_op_coordinate_mode`，最近邻另传 `spe_resize2d_nearest_mode`。支持 asymmetric 和 half_pixel 坐标（`spe_resize2d_linear_nc` 另支持 align_corners 坐标），最近邻支持 floor 和 round_prefer_floor。线性插值的 INT8 使用 scalar。具体类型和分块组合见各实现的显式实例。
 
 依次传输入、输出、有效通道、完整输入和输出尺寸、输入视图尺寸及全局起点、输出全局起点和局部尺寸、输入和输出的空间步长。空间步长按元素计，通道连续，指针已定位到局部视图。坐标变换使用完整尺寸。调用方确保视图覆盖所需采样点。
 
