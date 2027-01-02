@@ -6,6 +6,7 @@
 
 #include <riscv_vector.h>
 
+#include <cmath>
 #include <cstdint>
 #include <type_traits>
 
@@ -97,6 +98,23 @@ template <typename T> void ClipRow(const T * input, T * output, int64_t cols, T 
             col += static_cast<int64_t>(vl);
         }
     } else if constexpr (std::is_same_v<T, float>) {
+        // Tiny rows: the vector path's fixed cost (vsetvl + NaN mask + vmerge)
+        // dominates. A scalar fast path avoids the measured RVV-vs-scalar
+        // regression for cols <= 2 (crossover between cols=2 and cols=4 on K1).
+        // fmax/fmin plus an explicit NaN restore keep the same signed-zero and
+        // NaN semantics as the vector vfmax/vfmin + vmerge path.
+        if (cols <= 2) {
+            for (int64_t col = 0; col < cols; ++col) {
+                const float x = input[col];
+                float       v = std::fmax(x, minimum);
+                v             = std::fmin(v, maximum);
+                if (std::isnan(x)) {
+                    v = x;
+                }
+                output[col] = v;
+            }
+            return;
+        }
         for (int64_t col = 0; col < cols;) {
             const size_t vl       = __riscv_vsetvl_e32m8(cols - col);
             const auto   original = __riscv_vle32_v_f32m8(input + col, vl);
